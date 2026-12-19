@@ -1,9 +1,23 @@
 # BodyCache: PWA → React Native — Migration Plan & Specs
 
-Status: **proposal / spec** — no code changes yet.
-Scope: rewrite the app shell as a native iOS/Android app while reusing the
-data layer and the pure-logic layer nearly verbatim. The product stays exactly
-what it is: a workout **memory aid**, offline-first, no accounts, no coach.
+**Android first.** The [Android preview](../apps/native/README.md) implements
+offline workout logging, rest notifications and local history. It uses SQLCipher,
+a device key and a one-way import of supported v3 JSON history. The PWA stays
+available and has its own data. The broader migration below, including shared
+Evolu data and iOS, remains a proposal. iOS does not gate Android testing.
+
+### First Android test build
+
+Test the preview APK in airplane mode. Start a session,
+choose an exercise, log a set, lock the screen during rest, resume and finish.
+Reopen the app without a network connection and verify the saved workout in
+history. Test both system Back and gesture navigation with the keyboard open.
+Neither path should silently discard a draft. Logging must also work when
+notification permission is declined.
+
+After the core flow is stable, evaluate optional Health Connect imports for
+Coach. Verify coverage per data source and retain manual entry and file imports.
+Treat Wear OS as a separate follow-up.
 
 ---
 
@@ -26,12 +40,12 @@ Tailwind classes → NativeWind), navigation (react-router → Expo Router), and
 five small platform adapters (photos, key-value prefs, connectivity, haptics,
 backup file transfer). Roughly:
 
-| Layer | LOC share (approx.) | Fate |
-| --- | --- | --- |
-| Evolu data layer (`src/evolu/*` except `evolu.ts`) | ~10% | **Reused verbatim** |
-| Pure logic + tests (`*Stats`, `planToSession`, `supersets`, `backup`, `progress`, `rpe`, `units`, `dates`, filters, starter catalog…) | ~35% | **Reused verbatim** |
-| Platform utils (`photos.ts`, `UnitsContext`, `RestTimerContext`, `useOnlineStatus`, `useDataTransfer`, `starterMedia`) | ~5% | **Re-implemented behind existing interfaces** |
-| Components & pages (`features/*/*.tsx`, `shared/components`) | ~50% | **Rewritten** (markup + styling), logic lifted from the existing files |
+| Layer                                                                                                                                 | LOC share (approx.) | Fate                                                                   |
+| ------------------------------------------------------------------------------------------------------------------------------------- | ------------------- | ---------------------------------------------------------------------- |
+| Evolu data layer (`src/evolu/*` except `evolu.ts`)                                                                                    | ~10%                | **Reused verbatim**                                                    |
+| Pure logic + tests (`*Stats`, `planToSession`, `supersets`, `backup`, `progress`, `rpe`, `units`, `dates`, filters, starter catalog…) | ~35%                | **Reused verbatim**                                                    |
+| Platform utils (`photos.ts`, `UnitsContext`, `RestTimerContext`, `useOnlineStatus`, `useDataTransfer`, `starterMedia`)                | ~5%                 | **Re-implemented behind existing interfaces**                          |
+| Components & pages (`features/*/*.tsx`, `shared/components`)                                                                          | ~50%                | **Rewritten** (markup + styling), logic lifted from the existing files |
 
 Recommended stack: **Expo (SDK 54+) + Expo Router + NativeWind v4 +
 `@evolu/react-native` (expo-sqlite driver) + FlashList + expo-image**.
@@ -46,19 +60,19 @@ transition), `apps/native` (new Expo app).
 
 ### Goals
 
-- Native iOS + Android app with feature parity with the current PWA
+- Android app with feature parity with the current PWA
   (milestones 1–9: library, logging, history/stats, settings, sync, profile,
-  plans, repeat workout, supersets, RPE, rest timer).
+  plans, repeat workout, supersets, RPE, rest timer), gyms and local Coach.
 - Offline-first without caveats: logging works in a basement gym, always.
-- Existing users migrate losslessly via (a) Evolu mnemonic restore over the
-  relay for structured data, and (b) the existing v2 backup JSON for photos.
+- Migrate synced records via Evolu and restore photos from v3 backups.
+  Explain device-local exclusions before migration (§5.3).
 - Keep the pure-logic test suite running unchanged in CI.
 - Faster-than-a-notes-app logging, now with native affordances (haptics,
   keep-awake, rest-timer notifications) the PWA can't deliver.
 
 ### Non-goals (unchanged from CLAUDE.md, plus migration-specific ones)
 
-- No social/sharing, nutrition, AI coach, Health/Fit integration, accounts,
+- No social/sharing, nutrition, cloud coaching, accounts,
   cloud image sync, paid tiers, multi-user.
 - **No visual redesign.** Same dark, mobile-first, one-handed UI; NativeWind
   keeps the existing Tailwind design tokens.
@@ -88,18 +102,18 @@ Rationale:
 
 ### Alternatives considered (rejected)
 
-| Option | Why not |
-| --- | --- |
-| **Capacitor** (wrap the existing PWA in a WebView) | Cheapest, but it's not a rewrite — keyboard/input jank, IndexedDB eviction risk persists on iOS, no real native UI. Doesn't meet the ask. |
-| **Bare React Native** (no Expo) | All of Expo's module maintenance burden lands on us; Evolu's RN driver still wants the same modules. No upside for this app. |
-| **Expo DOM components** (render existing pages in WebViews inside RN) | Viable as a *transition crutch*, but per-screen WebViews defeat the point (perf, native inputs). Not used in this plan. |
-| **Flutter / Kotlin+Swift rewrite** | Throws away the React/TypeScript codebase and the Evolu integration entirely. |
+| Option                                                                | Why not                                                                                                                                   |
+| --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| **Capacitor** (wrap the existing PWA in a WebView)                    | Cheapest, but it's not a rewrite — keyboard/input jank, IndexedDB eviction risk persists on iOS, no real native UI. Doesn't meet the ask. |
+| **Bare React Native** (no Expo)                                       | All of Expo's module maintenance burden lands on us; Evolu's RN driver still wants the same modules. No upside for this app.              |
+| **Expo DOM components** (render existing pages in WebViews inside RN) | Viable as a _transition crutch_, but per-screen WebViews defeat the point (perf, native inputs). Not used in this plan.                   |
+| **Flutter / Kotlin+Swift rewrite**                                    | Throws away the React/TypeScript codebase and the Evolu integration entirely.                                                             |
 
 ---
 
 ## 4. Repository & package architecture
 
-Convert the repo to npm workspaces. Nothing moves *conceptually* — the
+Convert the repo to npm workspaces. Nothing moves _conceptually_ — the
 feature-first layout survives — but shared code gets a package boundary so
 both apps consume it:
 
@@ -120,7 +134,7 @@ bodycache/
 │       │   │                    #   muscleDistribution, cues, legacyExercises
 │       │   ├── catalog/         # starterCatalog(.generated), starterMedia
 │       │   │                    #   (with injected fetch/store — already DI'd)
-│       │   ├── backup/          # backup.ts (v1/v2 format, parse/serialize)
+│       │   ├── backup/          # backup.ts (v1/v2/v3 format, parse/serialize)
 │       │   └── utils/           # dates, units, chunk, bodyParts, avatar seeds
 │       └── (all existing *.test.ts move with their modules; Vitest stays)
 ├── apps/
@@ -149,7 +163,7 @@ Rules for `@bodycache/core`:
   stay in the respective app.
 - `useBodyCacheMutations()` and the query definitions move into core — they
   depend only on `@evolu/common`/`@evolu/react`, both platform-neutral. Each
-  app supplies its own Evolu *instance* via the existing provider pattern
+  app supplies its own Evolu _instance_ via the existing provider pattern
   (`createUseEvolu(evolu)`); core exposes a `createBodyCacheApi(evolu)`
   factory so queries/mutations bind to whichever instance the app created.
 
@@ -195,7 +209,7 @@ export const useEvolu = createUseEvolu(evolu)
 `planExercise`, `planSet`), same enum-as-`NonEmptyString100` convention, same
 soft-delete convention. Because Evolu is CRDT-synced and E2E-encrypted, the
 native app restoring the same mnemonic against the same relay receives the
-full existing dataset — this *is* the structured-data migration.
+full existing dataset — this _is_ the structured-data migration.
 
 `exercisePhoto.localUri` keeps its role as an opaque reference string; the
 scheme just gains a second variant (see §7.1). Web rows carry `idb://…` refs
@@ -206,15 +220,14 @@ out of scope".
 
 ### 5.3 User data migration paths
 
-1. **Same-mnemonic sync (primary).** Settings → show mnemonic on web → enter
-   in native onboarding ("Restore existing data"). Everything except photo
-   binaries arrives via the relay. Zero new code beyond the restore UI the
-   Settings page already has.
-2. **Backup file (photos + belt-and-suspenders).** The v2 backup JSON already
-   embeds photo binaries as base64. Native import (§7.4) writes them to the
-   native photo store under the *same refs*, so restored `exercisePhoto` rows
-   resolve again. v1 backups keep restoring with empty plan tables, per the
-   existing contract.
+1. **Synced records.** Restore the existing Evolu identity to access records
+   previously synchronized with the relay. Verify with a test identity.
+2. **File transfer.** Support v3 JSON and encrypted `.bodycache` backups,
+   including gyms, machine settings and available photos. Test legacy v1/v2
+   imports against the web restore rules.
+3. **Local data.** The current PWA excludes Coach readings, calendar snapshots
+   and goals from sync and backups. Progression preferences are device-local.
+   Explain these limits and keep the original web data intact.
 
 ---
 
@@ -223,28 +236,29 @@ out of scope".
 Tab bar (current `BottomNav`) becomes a native tab navigator; stacked flows
 become real push navigation with native back gestures. File-route mapping:
 
-| Web route | Expo Router file | Notes |
-| --- | --- | --- |
-| `/` | `app/(tabs)/index.tsx` | Today |
-| `/history` | `app/(tabs)/history/index.tsx` | |
-| `/library` | `app/(tabs)/library/index.tsx` | |
-| `/plans` | `app/(tabs)/plans/index.tsx` | |
-| `/settings` | `app/(tabs)/settings/index.tsx` | |
-| `/workout` | `app/workout/index.tsx` | full-screen stack over tabs |
-| `/workout/add-exercise` | `app/workout/add-exercise.tsx` | |
-| `/workout/log/:exerciseId` | `app/workout/log/[exerciseId].tsx` | |
-| `/workout/finish` | `app/workout/finish.tsx` | |
-| `/history/:id` | `app/(tabs)/history/[id]/index.tsx` | |
-| `/history/:id/edit` | `app/(tabs)/history/[id]/edit.tsx` | |
-| `/history/:id/add-exercise` | `app/(tabs)/history/[id]/add-exercise.tsx` | |
-| `/library/new` | `app/(tabs)/library/new.tsx` | |
-| `/library/starter` | `app/(tabs)/library/starter.tsx` | |
-| `/library/:id` | `app/(tabs)/library/[id].tsx` | |
-| `/plans/:id` | `app/(tabs)/plans/[id]/index.tsx` | |
-| `/plans/:id/edit` | `app/(tabs)/plans/[id]/edit.tsx` | |
-| `/plans/:id/add-exercise` | `app/(tabs)/plans/[id]/add-exercise.tsx` | |
-| `/settings/profile` | `app/(tabs)/settings/profile.tsx` | |
-| `*` → `/` | `app/+not-found.tsx` redirect | |
+| Web route                   | Expo Router file                           | Notes                                                   |
+| --------------------------- | ------------------------------------------ | ------------------------------------------------------- |
+| `/`                         | `app/(tabs)/index.tsx`                     | Today                                                   |
+| `/coach`                    | `app/coach.tsx`                            | Optional local workout suggestions, check-ins and goals |
+| `/history`                  | `app/(tabs)/history/index.tsx`             |                                                         |
+| `/library`                  | `app/(tabs)/library/index.tsx`             |                                                         |
+| `/plans`                    | `app/(tabs)/plans/index.tsx`               |                                                         |
+| `/settings`                 | `app/(tabs)/settings/index.tsx`            |                                                         |
+| `/workout`                  | `app/workout/index.tsx`                    | full-screen stack over tabs                             |
+| `/workout/add-exercise`     | `app/workout/add-exercise.tsx`             |                                                         |
+| `/workout/log/:exerciseId`  | `app/workout/log/[exerciseId].tsx`         |                                                         |
+| `/workout/finish`           | `app/workout/finish.tsx`                   |                                                         |
+| `/history/:id`              | `app/(tabs)/history/[id]/index.tsx`        |                                                         |
+| `/history/:id/edit`         | `app/(tabs)/history/[id]/edit.tsx`         |                                                         |
+| `/history/:id/add-exercise` | `app/(tabs)/history/[id]/add-exercise.tsx` |                                                         |
+| `/library/new`              | `app/(tabs)/library/new.tsx`               |                                                         |
+| `/library/starter`          | `app/(tabs)/library/starter.tsx`           |                                                         |
+| `/library/:id`              | `app/(tabs)/library/[id].tsx`              |                                                         |
+| `/plans/:id`                | `app/(tabs)/plans/[id]/index.tsx`          |                                                         |
+| `/plans/:id/edit`           | `app/(tabs)/plans/[id]/edit.tsx`           |                                                         |
+| `/plans/:id/add-exercise`   | `app/(tabs)/plans/[id]/add-exercise.tsx`   |                                                         |
+| `/settings/profile`         | `app/(tabs)/settings/profile.tsx`          |                                                         |
+| `*` → `/`                   | `app/+not-found.tsx` redirect              |                                                         |
 
 Cross-cutting chrome:
 
@@ -310,7 +324,7 @@ so core code is untouched.
 
 ### 7.4 Backup transfer — `useDataTransfer`
 
-The pure parts (`backup.ts` serialize/parse, v1/v2 handling, photo
+The pure parts (`backup.ts` serialize/parse, v1/v2/v3 handling, photo
 collection loops) live in core already. Only the two I/O edges change:
 
 - **Export**: replace the anchor-download hack with
@@ -356,7 +370,7 @@ Web `<input type="file" accept="image/*" capture>` →
 (`mediaTypes: Images`, quality ~0.8). Result URI → `storePhoto`. Add
 `NSCameraUsageDescription` / `NSPhotoLibraryAddUsageDescription` strings:
 "BodyCache photographs gym machines so you recognize them later." No photo
-library *read* permission needed on iOS if we use the picker flow.
+library _read_ permission needed on iOS if we use the picker flow.
 
 ---
 
@@ -374,25 +388,25 @@ today; keep hard-coded dark tokens, don't wire `useColorScheme` yet.
 
 ### 8.2 Component mapping
 
-| Web | Native | Notes |
-| --- | --- | --- |
-| `div/span/p` + Tailwind | `View/Text` + NativeWind | every text node must be inside `<Text>` — the bulk of the mechanical work |
-| `<button>` | `Pressable` | wrap once in the ported `Button`/`CircleButton`/`ListRow` primitives; add `expo-haptics` selection tick on set-complete taps |
-| `<input inputmode="decimal">` big numeric fields | `TextInput keyboardType="decimal-pad"` | add `selectTextOnFocus` — faster than the web today |
-| `<input type="search">` (`SearchField`) | `TextInput` + clear button | debounce hook reused from core |
-| `@tanstack/react-virtual` lists (library, picker, starter ~1,088 rows) | **FlashList** | `estimatedItemSize` from current row heights; replaces `useScrollParent`/`useListScrollMargin` entirely |
-| `<img>` + object URLs | `expo-image` | plays starter GIFs natively; `contentFit="cover"`; recyclingKey for FlashList |
-| Inline `<svg>` (`ProgressChart`, `BodyMap`, `SplitBar`, `BarWeek`) | `react-native-svg` | 1:1 element mapping (`<svg>`→`<Svg>`, `path`→`<Path>`…); the math (`progress.ts` `scalePoints`/`linePath`) is core and reused |
-| DiceBear avatar (SVG string) | `react-native-svg` `SvgXml` | `@dicebear/core` is pure JS; verify RN bundling, else pre-render seeds |
-| `lucide-react` | `lucide-react-native` | same icon names, needs `react-native-svg` (already a peer of Evolu RN) |
-| `Toast` | ported `Toast` on RN `Animated`/Reanimated | keep the existing context API |
-| `StickyAction` / `FloatingAction` | absolutely-positioned `View` + `useSafeAreaInsets` | replaces CSS `env(safe-area-inset-*)` |
-| Route transitions | native stack transitions | free |
-| PWA manifest / service worker / `vite:preloadError` reload | — deleted | native bundles are inherently offline; updates via store + EAS Update |
+| Web                                                                    | Native                                             | Notes                                                                                                                         |
+| ---------------------------------------------------------------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `div/span/p` + Tailwind                                                | `View/Text` + NativeWind                           | every text node must be inside `<Text>` — the bulk of the mechanical work                                                     |
+| `<button>`                                                             | `Pressable`                                        | wrap once in the ported `Button`/`CircleButton`/`ListRow` primitives; add `expo-haptics` selection tick on set-complete taps  |
+| `<input inputmode="decimal">` big numeric fields                       | `TextInput keyboardType="decimal-pad"`             | add `selectTextOnFocus` — faster than the web today                                                                           |
+| `<input type="search">` (`SearchField`)                                | `TextInput` + clear button                         | debounce hook reused from core                                                                                                |
+| `@tanstack/react-virtual` lists (library, picker, starter ~1,088 rows) | **FlashList**                                      | `estimatedItemSize` from current row heights; replaces `useScrollParent`/`useListScrollMargin` entirely                       |
+| `<img>` + object URLs                                                  | `expo-image`                                       | plays starter GIFs natively; `contentFit="cover"`; recyclingKey for FlashList                                                 |
+| Inline `<svg>` (`ProgressChart`, `BodyMap`, `SplitBar`, `BarWeek`)     | `react-native-svg`                                 | 1:1 element mapping (`<svg>`→`<Svg>`, `path`→`<Path>`…); the math (`progress.ts` `scalePoints`/`linePath`) is core and reused |
+| DiceBear avatar (SVG string)                                           | `react-native-svg` `SvgXml`                        | `@dicebear/core` is pure JS; verify RN bundling, else pre-render seeds                                                        |
+| `lucide-react`                                                         | `lucide-react-native`                              | same icon names, needs `react-native-svg` (already a peer of Evolu RN)                                                        |
+| `Toast`                                                                | ported `Toast` on RN `Animated`/Reanimated         | keep the existing context API                                                                                                 |
+| `StickyAction` / `FloatingAction`                                      | absolutely-positioned `View` + `useSafeAreaInsets` | replaces CSS `env(safe-area-inset-*)`                                                                                         |
+| Route transitions                                                      | native stack transitions                           | free                                                                                                                          |
+| PWA manifest / service worker / `vite:preloadError` reload             | — deleted                                          | native bundles are inherently offline; updates via store + EAS Update                                                         |
 
 ### 8.3 Screens
 
-All 19 screens port 1:1 (see route table §6). Highest-effort screens, in
+Check the route table in §6 against the current web router before porting. Highest-effort screens, in
 order: `ActiveWorkoutPage` (entry cards, reorder chevrons, superset controls,
 ghost sets, tap-to-complete, RPE picker), `LogExercisePage` /
 `WorkoutExerciseEditor` (per-type metric fields from `setFields.ts`, Previous
@@ -423,11 +437,11 @@ mid-set — a real gym-floor win the PWA can't do).
   add starter exercise → start workout → log sets (tap-complete, PR badge) →
   finish → history shows session → repeat workout → plan create → start from
   plan → backup export/import. Run on EAS Workflows or a Mac runner.
-- **Manual device matrix:** one small iPhone (SE-class), one large Android,
-  airplane mode throughout a full workout (the core promise).
-- **Release:** EAS Build + Submit; internal TestFlight/Play internal track
-  first. OTA JS fixes via EAS Update. Version scheme independent of the web
-  app.
+- **Android device matrix:** test a compact mid-range phone and a larger
+  Android phone. Cover airplane mode, keyboard overlap, lock-screen rest
+  alerts, notification denial, camera access and resuming after process death.
+- **Distribution:** test the APK directly first. Prepare an Android App Bundle
+  (AAB) for Google Play internal testing after the APK passes the device checks.
 
 ---
 
@@ -436,23 +450,23 @@ mid-set — a real gym-floor win the PWA can't do).
 Phases are ordered so the app is usable-in-the-gym as early as possible;
 each phase ends with a buildable, testable app.
 
-| Phase | Deliverable | Contents | Exit criteria |
-| --- | --- | --- | --- |
-| **0. Workspace split** | monorepo, web app green | Create `packages/core`, move `evolu/` (minus `evolu.ts`) + pure modules + tests; web app imports core; ESLint platform-purity rule | `npm test` + web `build` + e2e pass unchanged |
-| **1. Native skeleton** | Expo app boots with data | Expo SDK 54 app, NativeWind tokens, Evolu instance (§5.1), tab shell + Expo Router scaffold, providers, RootGate + onboarding, mnemonic restore | New mnemonic creates profile; existing mnemonic pulls full history from relay onto device; airplane-mode relaunch works |
-| **2. Log a workout** | core loop usable in a gym | Today page, start/pause/finish session, ActiveWorkout, add-exercise picker (FlashList), LogExercise with per-type fields, Previous ghost values, tap-to-complete, PR badge, rest timer (fg + notification), keep-awake | Full offline workout loggable end-to-end; unit toggle works; haptic + notification on rest end |
-| **3. Library & photos** | photo-first library | Library with favourites/search/filters, exercise detail (last/best/history), create exercise, camera capture (§7.7), photo store (§7.1), starter catalog browse/add with GIF streaming | Photograph a machine → appears on card & detail, offline afterwards; starter add stores GIF + thumbnail |
-| **4. History & stats** | memory features complete | History list, session detail, edit session, repeat workout, weekly momentum, muscle distribution, progress charts (SVG), body map | Stats visually match web for the same synced dataset |
-| **5. Plans** | Phase D parity | Plan library/detail/editor/add-exercise, supersets editing, start-from-plan ghost sets | Plan → session instantiation matches web behavior (shared core code, so verify UI only) |
-| **6. Settings & migration** | user-migration ready | Settings (sync status, mnemonic show/restore, relay URL), profile edit + avatar, backup export/import (§7.4) incl. photo restore, third-party notices | Web-exported v2 backup restores fully on device, photos included; v1 restores per contract |
-| **7. Hardening & release** | store builds | Maestro e2e suite, device matrix, perf pass (FlashList tuning, startup), icons/splash (brand cobalt), store metadata, EAS pipelines, TestFlight/internal | e2e green; cold start < 2s on mid-range Android; TestFlight build in hand |
+| Phase                       | Deliverable               | Contents                                                                                                                                                                                                               | Exit criteria                                                                                                           |
+| --------------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| **0. Workspace split**      | monorepo, web app green   | Create `packages/core`, move `evolu/` (minus `evolu.ts`) + pure modules + tests; web app imports core; ESLint platform-purity rule                                                                                     | `npm test` + web `build` + e2e pass unchanged                                                                           |
+| **1. Native skeleton**      | Expo app boots with data  | Expo SDK 54 app, NativeWind tokens, Evolu instance (§5.1), tab shell + Expo Router scaffold, providers, RootGate + onboarding, mnemonic restore                                                                        | New mnemonic creates profile; existing mnemonic pulls full history from relay onto device; airplane-mode relaunch works |
+| **2. Log a workout**        | core loop usable in a gym | Today page, start/pause/finish session, ActiveWorkout, add-exercise picker (FlashList), LogExercise with per-type fields, Previous ghost values, tap-to-complete, PR badge, rest timer (fg + notification), keep-awake | Android APK passes the offline workout and Back checks above, including basic history verification                      |
+| **3. Library & photos**     | photo-first library       | Library with favourites/search/filters, exercise detail (last/best/history), create exercise, camera capture (§7.7), photo store (§7.1), starter catalog browse/add with GIF streaming                                 | Photograph a machine → appears on card & detail, offline afterwards; starter add stores GIF + thumbnail                 |
+| **4. History & stats**      | memory features complete  | History list, session detail, edit session, repeat workout, weekly momentum, muscle distribution, progress charts (SVG), body map                                                                                      | Stats visually match web for the same synced dataset                                                                    |
+| **5. Plans**                | Phase D parity            | Plan library/detail/editor/add-exercise, supersets editing, start-from-plan ghost sets                                                                                                                                 | Plan → session instantiation matches web behavior (shared core code, so verify UI only)                                 |
+| **6. Settings & migration** | user-migration ready      | Settings (sync status, mnemonic show/restore, relay URL), profile edit + avatar, backup export/import (§7.4) incl. photo restore, third-party notices                                                                  | Android restores web v3 backups with photos and respects v1/v2 compatibility                                            |
+| **7. Hardening & release**  | store builds              | Maestro e2e suite, device matrix, perf pass (FlashList tuning, startup), icons/splash (brand cobalt), store metadata, Android APK and AAB                                                                              | e2e green; cold start < 2s on mid-range Android; AAB ready for internal testing                                         |
 
 Rough effort feel (not commitments): phases 0–1 are small; 2–4 are the bulk;
 5–6 medium; 7 depends on store friction. The whole thing is tractable
 precisely because ~45% of the code (data + logic + tests) is reused, and every
 behavioral rule is already encoded in tests.
 
-Suggested working order inside each phase: port the *page logic* first with
+Suggested working order inside each phase: port the _page logic_ first with
 ugly default styling, verify against web behavior, then apply NativeWind
 styling — separates "does it work" from "does it look right" reviews.
 
@@ -460,16 +474,16 @@ styling — separates "does it work" from "does it look right" reviews.
 
 ## 11. Risks & mitigations
 
-| Risk | Likelihood | Mitigation |
-| --- | --- | --- |
-| **Evolu RN driver maturity** (v14 is newer than the web driver; Suspense + expo-sqlite under load) | Medium | Phase 1 is deliberately a data-layer spike: restore a real, full-size dataset (1k+ starter exercises, months of sets) before any UI investment. Fall back to op-sqlite driver if expo-sqlite underperforms. |
-| `@dicebear` SVG generation not RN-compatible (DOM assumptions) | Medium | Verify in Phase 1; fallback: generate the small set of avatar-seed SVGs at build time and ship as assets (seeds are a finite enum in `avatarOptions.ts`). |
-| NativeWind class incompatibilities pile up | Low | Primitives-first porting (Button, ListRow, Chips…) concentrates styling fixes in `shared/`; pages consume primitives. |
-| Same-name Evolu DB (`bodycache`) but different device semantics causing confusion during dev | Low | It's a fresh SQLite file per install; name collision is only conceptual. Document that dev builds share the relay with prod data when using a real mnemonic — use throwaway mnemonics in dev. |
-| Photo refs diverging across platforms (`idb://` vs `photo://`) confusing users who sync both | Medium | Already-specified graceful degradation (§5.2); Settings copy: "machine photos live on the device where you took them — move them with a backup file." |
-| iOS keyboard vs. tap-to-complete fights | Medium | Dedicated keyboard pass in Phase 2 exit criteria; `keyboardShouldPersistTaps` from day one. |
-| Scope creep ("while we're native, let's add Health sync…") | High | §2 non-goals; CLAUDE.md out-of-scope list applies to the native app verbatim. |
-| Store review friction (Apple: "app is just a utility") | Low | Photo-first library + offline logging is a clear utility; no accounts also means no login-review pitfalls. |
+| Risk                                                                                               | Likelihood | Mitigation                                                                                                                                                                                                  |
+| -------------------------------------------------------------------------------------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Evolu RN driver maturity** (v14 is newer than the web driver; Suspense + expo-sqlite under load) | Medium     | Phase 1 is deliberately a data-layer spike: restore a real, full-size dataset (1k+ starter exercises, months of sets) before any UI investment. Fall back to op-sqlite driver if expo-sqlite underperforms. |
+| `@dicebear` SVG generation not RN-compatible (DOM assumptions)                                     | Medium     | Verify in Phase 1; fallback: generate the small set of avatar-seed SVGs at build time and ship as assets (seeds are a finite enum in `avatarOptions.ts`).                                                   |
+| NativeWind class incompatibilities pile up                                                         | Low        | Primitives-first porting (Button, ListRow, Chips…) concentrates styling fixes in `shared/`; pages consume primitives.                                                                                       |
+| Same-name Evolu DB (`bodycache`) but different device semantics causing confusion during dev       | Low        | It's a fresh SQLite file per install; name collision is only conceptual. Document that dev builds share the relay with prod data when using a real mnemonic — use throwaway mnemonics in dev.               |
+| Photo refs diverging across platforms (`idb://` vs `photo://`) confusing users who sync both       | Medium     | Already-specified graceful degradation (§5.2); Settings copy: "machine photos live on the device where you took them — move them with a backup file."                                                       |
+| Android keyboard and system Back interrupt logging                                                 | Medium     | Dedicated keyboard pass in Phase 2 exit criteria; `keyboardShouldPersistTaps` from day one.                                                                                                                 |
+| Scope creep ("while we're native, let's add Health sync…")                                         | High       | Keep Health Connect optional and separate from the first APK.                                                                                                                                               |
+| Android device variability                                                                         | Medium     | Verify the offline flow and rest timer on both device sizes before internal distribution.                                                                                                                   |
 
 ---
 

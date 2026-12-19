@@ -4,3 +4,8 @@ package-lock.json
 coverage
 playwright-report
 test-results
+
+apps/native/.test-output
+apps/native/android
+apps/native/.expo
+apps/native/modules/rest/android/build

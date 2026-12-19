@@ -2,6 +2,8 @@
 
 BodyCache is a mobile-first, offline-first PWA that helps you track gym exercises, sets, weights, reps, duration, and progress.
 
+The [Android workout preview](apps/native/README.md) is a separate, offline app. Its build and local data are independent of the web app.
+
 ## Requirements
 
 - Node.js >= 22.13.0 (see `.nvmrc`)

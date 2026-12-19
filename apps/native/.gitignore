@@ -1,0 +1,12 @@
+/android/
+.expo/
+.test-output/
+*.apk
+*.aab
+*.jks
+*.keystore
+*.p12
+**/.gradle/
+**/build/
+*.pass
+*.idsig

@@ -1,0 +1,32 @@
+{
+  "expo": {
+    "name": "BodyCache",
+    "slug": "bodycache",
+    "version": "0.1.0",
+    "platforms": ["android"],
+    "icon": "./icon.png",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "splash": { "backgroundColor": "#0b0c11", "image": "./icon.png", "resizeMode": "contain" },
+    "android": {
+      "package": "app.bodycache.preview",
+      "versionCode": 1,
+      "allowBackup": false,
+      "softwareKeyboardLayoutMode": "resize",
+      "permissions": ["android.permission.POST_NOTIFICATIONS", "android.permission.VIBRATE"],
+      "blockedPermissions": [
+        "android.permission.INTERNET",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.RECORD_AUDIO"
+      ]
+    },
+    "plugins": [
+      ["expo-sqlite", { "useSQLCipher": true }],
+      ["expo-secure-store", { "configureAndroidBackup": false }],
+      ["expo-build-properties", { "android": { "buildArchs": ["arm64-v8a"] } }]
+    ]
+  }
+}

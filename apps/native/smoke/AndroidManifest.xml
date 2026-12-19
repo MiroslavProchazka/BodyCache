@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.bodycache.smoke">
+  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
+  <instrumentation android:name=".Smoke" android:targetPackage="app.bodycache.smoke" />
+  <application android:allowBackup="false" android:label="BodyCache smoke tests" />
+</manifest>
