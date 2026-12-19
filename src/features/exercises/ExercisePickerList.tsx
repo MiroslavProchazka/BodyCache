@@ -1,3 +1,4 @@
+import { GymName } from '@/features/gyms/GymName'
 import { useQuery } from '@evolu/react'
 import { performedExercises } from '@/evolu/queries'
 import type { ExerciseType } from '@/evolu/schema'
@@ -324,7 +325,12 @@ const PickerItem = memo(function PickerItem({
   const name = (
     <div className="break-words text-control font-semibold text-white">{exercise.name}</div>
   )
-  const meta = <div className="mt-0.5 text-caption text-muted tnum">{subtitle}</div>
+  const meta = (
+    <div className="mt-0.5 text-caption text-muted tnum">
+      {exercise.gymId && <GymName id={exercise.gymId} />}
+      {subtitle}
+    </div>
+  )
 
   if (view === 'grid') {
     return (

@@ -34,6 +34,9 @@ import { bestOneRepMax } from '@/shared/utils/oneRepMax'
 import { progressSeries } from '@/shared/utils/progress'
 import { useUnits } from '@/shared/units/UnitsContext'
 import { SetTypeTag } from '@/features/workouts/SetTypeTag'
+import { SavedDemo } from './Demo'
+import { normalizeExerciseName } from './exerciseName'
+import { MachineSetup } from '@/features/gyms/MachineSetup'
 import { ExerciseTile } from './ExerciseTile'
 import { BodyMap } from './BodyMap'
 import { bodyFor } from './muscleMap'
@@ -54,6 +57,7 @@ export function ExerciseDetailPage() {
   const exercise = useQuery(exerciseById((id ?? '') as ExerciseId))[0]
   const history = toHistorySets(useQuery(completedSetsForExercise((id ?? '') as ExerciseId)))
   // Reached via /workout/add/:id — the in-workout selection mode (TWEAK T3).
+  const fromGym = new URLSearchParams(location.search).get('gym')
   const selectionMode = location.pathname.startsWith('/workout/add/')
   const activeSession = useActiveWorkout()
 
@@ -125,7 +129,15 @@ export function ExerciseDetailPage() {
       <div className="px-gutter pb-6 pt-3.5">
         <header className="mb-5 flex items-center justify-between gap-3">
           <CircleButton
-            onClick={() => navigate(selectionMode ? '/workout/add' : '/library')}
+            onClick={() =>
+              navigate(
+                selectionMode
+                  ? '/workout/add'
+                  : fromGym
+                    ? '/library/gyms?gym=' + encodeURIComponent(fromGym)
+                    : '/library',
+              )
+            }
             label="Back"
           >
             <ChevronLeft size={18} strokeWidth={1.75} />
@@ -163,6 +175,7 @@ export function ExerciseDetailPage() {
         <h1 className="mb-4 font-display text-[26px] font-bold leading-[1.1] tracking-[-0.02em] text-white">
           {exercise.name}
         </h1>
+        <MachineSetup key={exercise.id} exercise={exercise} />
         <HeroStat
           intro={heroWeightKg != null ? heroIntro : 'Best'}
           value={
@@ -351,8 +364,15 @@ export function ExerciseDetailPage() {
 const humanizeType = (type: ExerciseType): string => type.charAt(0).toUpperCase() + type.slice(1)
 
 /** Numbered form cues for the exercise, with a "not coaching advice" note. */
-function HowTo({ exercise }: { exercise: { name?: string | null; notes?: string | null } }) {
+function HowTo({
+  exercise,
+}: {
+  exercise: { id: ExerciseId; name?: string | null; notes?: string | null }
+}) {
   const { catalog, failed, retry } = useStarterCatalog()
+  const demo = catalog?.find(
+    (row) => normalizeExerciseName(row.name) === normalizeExerciseName(exercise.name ?? ''),
+  )?.animation
   const { steps, personalNotes } = exerciseGuidance(exercise, catalog)
   if (!catalog && !failed)
     return (
@@ -362,6 +382,7 @@ function HowTo({ exercise }: { exercise: { name?: string | null; notes?: string 
     )
   return (
     <div>
+      {demo && <SavedDemo id={exercise.id} animation={demo} />}
       {personalNotes && (
         <section className="mb-5 rounded-control bg-surface p-4">
           <h3 className="mb-2 font-semibold text-white">{failed ? 'Saved notes' : 'My notes'}</h3>

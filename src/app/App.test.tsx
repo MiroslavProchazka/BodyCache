@@ -14,6 +14,7 @@ vi.mock('./routes.lazy', () => ({
   AddExercisePage: () => <h1>Add Exercise</h1>,
   LogExercisePage: () => <h1>Log Exercise</h1>,
   FinishPage: () => <h1>Finish</h1>,
+  GymsPage: () => <h1>My gyms</h1>,
   HistoryPage: () => <h1>History</h1>,
   SessionDetailPage: () => <h1>Session Detail</h1>,
   EditSessionPage: () => <h1>Edit Session</h1>,

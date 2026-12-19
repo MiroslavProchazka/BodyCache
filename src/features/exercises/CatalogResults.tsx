@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { Plus } from 'lucide-react'
+import { ConfirmSheet } from '@/shared/components/ConfirmSheet'
+import { Demo } from './Demo'
+import { stepsFromNotes } from './cues'
+import { Plus, BookOpen } from 'lucide-react'
 import { useEvolu } from '@/evolu/evolu'
 import { useBodyCacheMutations } from '@/evolu/mutations'
 import type { ExerciseId } from '@/evolu/schema'
@@ -33,7 +36,7 @@ export function CatalogResults({
 }: CatalogProps) {
   const { catalog, failed, retry } = useStarterCatalog()
   const { insert } = useEvolu()
-  const { addExercisePhoto, setPrimaryPhoto } = useBodyCacheMutations()
+  const { attachDemo } = useBodyCacheMutations()
   const [saving, setSaving] = useState<string | null>(null)
   const [error, setError] = useState('')
   const pending = useRef<symbol | null>(null)
@@ -84,13 +87,7 @@ export function CatalogResults({
           const id = result.value.id
           if (animation)
             enqueueStarterMedia([{ exerciseId: id, animationUrl: animation }], {
-              attachPrimaryPhoto: (exerciseId, stored) => {
-                const photo = addExercisePhoto(exerciseId, {
-                  localUri: stored.ref,
-                  thumbnailUri: stored.thumbnailRef,
-                })
-                if (photo.ok) setPrimaryPhoto(exerciseId, photo.value.id)
-              },
+              attachPrimaryPhoto: attachDemo,
             })
           onPick(id)
         },
@@ -172,6 +169,7 @@ function CatalogList({
   onAdd: (entry: StarterExercise) => void
   revision: string
 }) {
+  const [preview, setPreview] = useState<StarterExercise | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const parent = useScrollParent(listRef)
   const scrollMargin = useListScrollMargin(listRef, parent, true, revision)
@@ -184,39 +182,79 @@ function CatalogList({
     scrollMargin,
   })
   return (
-    <div ref={listRef} className="relative" style={{ height: virtualizer.getTotalSize() }}>
-      {virtualizer.getVirtualItems().map((row) => {
-        const entry = entries[row.index]
-        return (
-          <div
-            key={row.key}
-            data-index={row.index}
-            ref={virtualizer.measureElement}
-            className="absolute left-0 top-0 w-full pb-2"
-            style={{ transform: 'translateY(' + (row.start - scrollMargin) + 'px)' }}
-          >
-            <button
-              type="button"
-              onClick={() => onAdd(entry)}
-              disabled={disabled}
-              aria-label={'Add ' + entry.name}
-              className="flex min-h-touch w-full items-center gap-2 rounded-control bg-surface px-4 py-3 text-left disabled:opacity-60"
+    <>
+      {preview && (
+        <ConfirmSheet
+          open
+          title={preview.name}
+          body={
+            <>
+              <p className="mb-3 text-caption">{metaLine(preview.bodyPart, preview.equipment)}</p>
+              {preview.animation && <Demo src={preview.animation} />}
+              {preview.cues && (
+                <ol className="ml-5 list-decimal space-y-2 text-soft">
+                  {stepsFromNotes(preview.cues).map((text, index) => (
+                    <li key={index}>{text}</li>
+                  ))}
+                </ol>
+              )}
+            </>
+          }
+          confirmLabel="Add exercise"
+          cancelLabel="Close preview"
+          onClose={() => setPreview(null)}
+          onConfirm={() => {
+            setPreview(null)
+            onAdd(preview)
+          }}
+        />
+      )}
+      <div ref={listRef} className="relative" style={{ height: virtualizer.getTotalSize() }}>
+        {virtualizer.getVirtualItems().map((row) => {
+          const entry = entries[row.index]
+          return (
+            <div
+              key={row.key}
+              data-index={row.index}
+              ref={virtualizer.measureElement}
+              className="absolute left-0 top-0 flex w-full items-stretch gap-1 pb-2"
+              style={{ transform: 'translateY(' + (row.start - scrollMargin) + 'px)' }}
             >
-              <span className="min-w-0 flex-1">
-                <span className="block break-words text-control font-semibold text-white">
-                  {entry.name}
+              <button
+                type="button"
+                onClick={() => onAdd(entry)}
+                disabled={disabled}
+                aria-label={'Add ' + entry.name}
+                className="flex min-h-touch min-w-0 flex-1 items-center gap-2 rounded-control bg-surface px-3 py-3 text-left disabled:opacity-60"
+              >
+                <span className="min-w-0 flex-1">
+                  <span className="block break-words text-control font-semibold text-white">
+                    {entry.name}
+                  </span>
+                  <span className="block text-caption text-muted">
+                    {metaLine(entry.bodyPart, entry.equipment)}
+                  </span>
                 </span>
-                <span className="block text-caption text-muted">
-                  {metaLine(entry.bodyPart, entry.equipment)}
+                <span className="grid size-9 shrink-0 place-items-center rounded-full bg-inset text-accent">
+                  <Plus size={19} aria-hidden="true" />
                 </span>
-              </span>
-              <span className="grid size-9 shrink-0 place-items-center rounded-full bg-inset text-accent">
-                <Plus size={19} aria-hidden="true" />
-              </span>
-            </button>
-          </div>
-        )
-      })}
-    </div>
+              </button>
+              {(entry.cues || entry.animation) && (
+                <button
+                  type="button"
+                  aria-label={'Preview ' + entry.name}
+                  aria-haspopup="dialog"
+                  className="grid min-h-touch w-12 shrink-0 place-items-center rounded-control bg-surface text-accent"
+                  disabled={disabled}
+                  onClick={() => setPreview(entry)}
+                >
+                  <BookOpen size={19} />
+                </button>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </>
   )
 }

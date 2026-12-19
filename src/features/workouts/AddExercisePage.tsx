@@ -1,5 +1,5 @@
 import { useActiveWorkout } from './useActiveWorkout'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { useQuery } from '@evolu/react'
 import { ChevronLeft, Dumbbell } from 'lucide-react'
@@ -7,7 +7,8 @@ import { allExercises } from '@/evolu/queries'
 import type { WorkoutSessionRow } from '@/evolu/rows'
 import type { ExerciseId } from '@/evolu/schema'
 import { CircleButton } from '@/shared/components/CircleButton'
-import { activeElapsedSec, formatDurationSec } from '@/shared/utils/workoutStats'
+import { WorkoutElapsed } from '@/shared/rest/WorkoutElapsed'
+import { PhotoSearch } from '@/features/exercises/recognition/PhotoSearch'
 import { ExercisePickerList } from '@/features/exercises/ExercisePickerList'
 
 /**
@@ -61,6 +62,11 @@ function AddExerciseInner({ session }: { session: WorkoutSessionRow }) {
         <SessionChip session={session} />
       </div>
 
+      {exercises.some((e) => e.primaryPhotoId) && (
+        <div className="mb-3 flex">
+          <PhotoSearch exercises={exercises} onPick={pick} />
+        </div>
+      )}
       <ExercisePickerList exercises={exercises} onPick={pick} onOpen={open} />
     </div>
   )
@@ -68,16 +74,13 @@ function AddExerciseInner({ session }: { session: WorkoutSessionRow }) {
 
 /** Accent chip with the live elapsed time, so the workout context stays visible. */
 export function SessionChip({ session }: { session: WorkoutSessionRow }) {
-  const [now, setNow] = useState(() => new Date().toISOString())
-  useEffect(() => {
-    const t = setInterval(() => setNow(new Date().toISOString()), 1000)
-    return () => clearInterval(t)
-  }, [])
   return (
     <span className="inline-flex items-center gap-[6px] whitespace-nowrap rounded-full bg-neon/[0.16] px-[12px] py-[6px] text-[12px] font-bold text-accent">
       <Dumbbell size={13} strokeWidth={2} />
       Adding to workout ·{' '}
-      <span className="tnum">{formatDurationSec(activeElapsedSec(session, now))}</span>
+      <span className="tnum">
+        <WorkoutElapsed session={session} />
+      </span>
     </span>
   )
 }

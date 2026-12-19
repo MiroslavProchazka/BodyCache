@@ -33,7 +33,7 @@ import {
 export function StarterLibraryPage() {
   const navigate = useNavigate()
   const existing = useQuery(allExercises)
-  const { createExercise, addExercisePhoto, setPrimaryPhoto } = useBodyCacheMutations()
+  const { createExercise, attachDemo } = useBodyCacheMutations()
   const { showToast } = useToast()
   const [saving, setSaving] = useState(false)
 
@@ -155,13 +155,7 @@ export function StarterLibraryPage() {
     if (jobs.length === 0) return
     showToast(`Adding demo animations… 0/${jobs.length}`)
     enqueueStarterMedia(jobs, {
-      attachPrimaryPhoto: (exerciseId, stored) => {
-        const photo = addExercisePhoto(exerciseId, {
-          localUri: stored.ref,
-          thumbnailUri: stored.thumbnailRef,
-        })
-        if (photo.ok) setPrimaryPhoto(exerciseId, photo.value.id)
-      },
+      attachPrimaryPhoto: attachDemo,
       onProgress: ({ done, total, failed, skippedOffline }) => {
         if (done < total) {
           showToast(`Adding demo animations… ${done}/${total}`)

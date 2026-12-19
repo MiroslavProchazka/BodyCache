@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Camera, Check, ChevronLeft, X } from 'lucide-react'
+import { useQuery } from '@evolu/react'
+import { allGyms } from '@/evolu/queries'
+import { machinePatch, machineValues } from '@/features/gyms/machine'
+import { MachineFields } from '@/features/gyms/MachineSetup'
 import { evolu } from '@/evolu/evolu'
 import { planExercises } from '@/evolu/queries'
 import { useBodyCacheMutations } from '@/evolu/mutations'
@@ -27,6 +31,9 @@ import { storePhoto } from '@/shared/utils/photos'
 export function CreateExercisePage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
+  const gyms = useQuery(allGyms)
+  const gym = gyms.find((g) => g.id === searchParams.get('gym'))
+  const [values, setValues] = useState(() => machineValues({ gymId: gym?.id }))
   const sessionId = searchParams.get('session') as WorkoutSessionId | null
   // When launched from a plan's exercise picker, the new exercise is appended
   // to that plan and we return to its editor.
@@ -39,14 +46,22 @@ export function CreateExercisePage() {
   const [notes, setNotes] = useState('')
   const [error, setError] = useState('')
   const [bodyPart, setBodyPart] = useState<BodyPart | ''>('')
-  const [equipment, setEquipment] = useState<Equipment | ''>('')
+  const [equipment, setEquipment] = useState<Equipment | ''>(gym ? 'machine' : '')
   const [photoFile, setPhotoFile] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
   const canSave = name.trim().length > 0 && !saving
   const goBack = () =>
-    navigate(planId ? `/plans/${planId}/add-exercise` : sessionId ? '/workout/add' : '/library')
+    navigate(
+      planId
+        ? `/plans/${planId}/add-exercise`
+        : sessionId
+          ? '/workout/add'
+          : gym
+            ? '/library/gyms?gym=' + gym.id
+            : '/library',
+    )
 
   useEffect(
     () => () => {
@@ -68,6 +83,7 @@ export function CreateExercisePage() {
       const existing = planId ? await evolu.loadQuery(planExercises(planId)) : []
       const stored = photoFile ? await storePhoto(photoFile) : null
       const result = createExercise({
+        ...machinePatch(values),
         name: name.trim(),
         notes: notes.trim() || null,
         type: 'strength',
@@ -106,9 +122,14 @@ export function CreateExercisePage() {
         navigate(`/plans/${planId}/edit`, { replace: true })
         return
       }
-      navigate(sessionId ? `/workout/log/${exerciseId}` : `/library/${exerciseId}`, {
-        replace: true,
-      })
+      navigate(
+        sessionId
+          ? `/workout/log/${exerciseId}`
+          : `/library/${exerciseId}` + (values.gymId ? '?gym=' + values.gymId : ''),
+        {
+          replace: true,
+        },
+      )
     } catch {
       setError('Could not save. Check the photo and your storage, then try again.')
       setSaving(false)
@@ -195,12 +216,21 @@ export function CreateExercisePage() {
           value={equipment}
           onChange={(v) => setEquipment((v === equipment ? '' : v) as Equipment | '')}
         />
+        <details
+          open={!!gym || equipment === 'machine'}
+          className="mt-5 rounded-control bg-surface px-3 pb-2"
+        >
+          <summary className="cursor-pointer py-3 text-sm font-semibold text-accent">
+            Machine setup (optional)
+          </summary>
+          <MachineFields value={values} onChange={setValues} />
+        </details>
         <label className="mt-5 block text-caption font-semibold text-soft">
           My notes (optional)
           <textarea
             maxLength={1000}
             rows={2}
-            placeholder="Seat height, pin position…"
+            placeholder="Personal notes…"
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             className="mt-2 block w-full rounded-control bg-inset p-3 text-base font-normal text-white placeholder:text-faint"

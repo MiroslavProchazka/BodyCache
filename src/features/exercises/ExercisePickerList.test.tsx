@@ -81,6 +81,25 @@ describe('ExercisePickerList', () => {
     expect(insert).not.toHaveBeenCalled()
   })
 
+  it('shows cues without downloading media or adding the entry until requested', async () => {
+    loadCatalog.mockResolvedValue([
+      {
+        name: 'Press',
+        bodyPart: 'chest',
+        equipment: 'machine',
+        cues: 'Step one. Step two.',
+        animation: 'https://example.test/press.gif',
+      },
+    ])
+    render(<ExercisePickerList exercises={[]} onPick={vi.fn()} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Preview Press' }))
+    expect(screen.getByText('Step two.')).toBeTruthy()
+    expect(screen.queryByAltText('Exercise demonstration')).toBeNull()
+    expect(insert).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Close preview' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
   it('orders local photos ahead of unlogged text-only rows and then catalog entries', async () => {
     loadCatalog.mockResolvedValue([{ name: 'Plank', bodyPart: 'core' }])
     render(

@@ -1,10 +1,11 @@
 import { useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@evolu/react'
-import { Camera, Plus, ListPlus } from 'lucide-react'
+import { Camera, Plus, ListPlus, MapPin } from 'lucide-react'
 import { allExercises } from '@/evolu/queries'
 import type { ExerciseId } from '@/evolu/schema'
 import { ActionPill, FloatingAction } from '@/shared/components/FloatingAction'
+import { PhotoSearch } from './recognition/PhotoSearch'
 import { ExercisePickerList } from './ExercisePickerList'
 
 export function ExerciseLibraryPage() {
@@ -28,6 +29,17 @@ export function ExerciseLibraryPage() {
             Add several
           </button>
         </header>
+        <div className="mb-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="inline-flex min-h-touch items-center gap-2 rounded-control bg-surface px-3 text-caption font-semibold text-accent"
+            onClick={() => navigate('/library/gyms')}
+          >
+            <MapPin size={17} aria-hidden="true" />
+            My gyms
+          </button>
+          <PhotoSearch exercises={exercises} onPick={open} />
+        </div>
         <ExercisePickerList
           exercises={exercises}
           onPick={open}

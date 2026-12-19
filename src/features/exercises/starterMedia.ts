@@ -35,7 +35,7 @@ export interface StarterMediaProgress {
 
 export interface StarterMediaDeps {
   /** Attach the stored refs to the exercise as its primary photo. */
-  readonly attachPrimaryPhoto: (exerciseId: ExerciseId, stored: StoredPhoto) => void
+  readonly attachPrimaryPhoto: (exerciseId: ExerciseId, stored: StoredPhoto) => void | Promise<void>
   /** Persist a fetched blob; defaults to the real IndexedDB `storePhoto`. */
   readonly storePhoto?: (blob: Blob) => Promise<StoredPhoto>
   /** Injectable for tests; defaults to the global `fetch`. */
@@ -54,15 +54,22 @@ export interface StarterMediaDeps {
 
 type Outcome = 'stored' | 'failed' | 'skipped-offline'
 
-const isOnlineDefault = (): boolean =>
-  typeof navigator === 'undefined' ? true : navigator.onLine
+const isOnlineDefault = (): boolean => (typeof navigator === 'undefined' ? true : navigator.onLine)
 
 /**
  * Fetch one animation with an abort-on-timeout and a bounded number of retries,
  * then store it and attach it as the exercise's primary photo. Never throws —
  * returns the outcome so the caller can tally progress.
  */
-const runJob = async (job: StarterMediaJob, deps: Required<Pick<StarterMediaDeps, 'attachPrimaryPhoto' | 'storePhoto' | 'fetchFn' | 'isOnline' | 'timeoutMs' | 'retries'>>): Promise<Outcome> => {
+const runJob = async (
+  job: StarterMediaJob,
+  deps: Required<
+    Pick<
+      StarterMediaDeps,
+      'attachPrimaryPhoto' | 'storePhoto' | 'fetchFn' | 'isOnline' | 'timeoutMs' | 'retries'
+    >
+  >,
+): Promise<Outcome> => {
   // Skip the moment we know we're offline — the exercise stays photo-less,
   // exactly as before. Re-checked per job so losing connectivity mid-batch
   // short-circuits the rest instead of burning the full timeout each time.
@@ -76,7 +83,7 @@ const runJob = async (job: StarterMediaJob, deps: Required<Pick<StarterMediaDeps
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
       const blob = await res.blob()
       const stored = await deps.storePhoto(blob)
-      deps.attachPrimaryPhoto(job.exerciseId, stored)
+      await deps.attachPrimaryPhoto(job.exerciseId, stored)
       return 'stored'
     } catch {
       // Fall through to the next attempt; the last failure yields 'failed'.
@@ -112,8 +119,7 @@ export const processStarterMedia = async (
   let failed = 0
   let skippedOffline = 0
 
-  const report = () =>
-    deps.onProgress?.({ done, total, stored, failed, skippedOffline })
+  const report = () => deps.onProgress?.({ done, total, stored, failed, skippedOffline })
 
   let next = 0
   const worker = async (): Promise<void> => {
@@ -129,9 +135,7 @@ export const processStarterMedia = async (
     }
   }
 
-  await Promise.all(
-    Array.from({ length: Math.min(concurrency, total) }, () => worker()),
-  )
+  await Promise.all(Array.from({ length: Math.min(concurrency, total) }, () => worker()))
   return { done, total, stored, failed, skippedOffline }
 }
 

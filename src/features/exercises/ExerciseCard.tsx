@@ -1,3 +1,4 @@
+import { GymName } from '@/features/gyms/GymName'
 import { memo } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { ExerciseRow } from '@/evolu/rows'
@@ -54,6 +55,7 @@ export const ExerciseCard = memo(function ExerciseCard({
         />
         <div className="min-w-0 flex-1">
           <div className="truncate text-[15px] font-semibold text-white">{exercise.name}</div>
+          {exercise.gymId && <GymName id={exercise.gymId} />}
           <div className="mt-[2px] truncate text-[12.5px] tnum text-muted">
             {summaryLabel(summary, type, unit)}
           </div>
@@ -83,7 +85,11 @@ export const ExerciseCard = memo(function ExerciseCard({
           {exercise.name}
         </div>
         <div className="my-[3px] truncate text-[11.5px] text-faint">
-          {metaLine(exercise.bodyPart, exercise.equipment) || '—'}
+          {exercise.gymId ? (
+            <GymName id={exercise.gymId} />
+          ) : (
+            metaLine(exercise.bodyPart, exercise.equipment) || '—'
+          )}
         </div>
         <div className="flex items-center justify-between">
           <span className="truncate text-[12.5px] font-medium tnum text-soft">
