@@ -48,7 +48,12 @@ test('log a workout from an on-the-fly exercise', async ({ page }) => {
   await expect(page).toHaveURL(/\/$/)
   await expect(page.getByText('Leg Press')).toBeVisible()
   await button('Repeat workout').click()
-  await button(/^Leg Press/).click()
+  // The recent exercise on Today is also named Leg Press until the async
+  // repeat transaction commits. Open the unconfirmed target, not its detail.
+  await expect(page).toHaveURL(/\/workout$/)
+  await expect(button('Finish')).toBeDisabled()
+  await button(/^Leg Press.*1 target left/).click()
+  await expect(page).toHaveURL(/\/workout\/log\//)
   await expect(page.getByLabel('Weight (kg)', { exact: true })).toHaveValue('72.5')
   await expect(button('Complete set 1')).toBeVisible()
 })
