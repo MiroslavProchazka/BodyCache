@@ -4,7 +4,7 @@ BodyCache is a mobile-first, offline-first PWA that helps you track gym exercise
 
 ## Requirements
 
-- Node.js >= 22.0.0 (see `.nvmrc`)
+- Node.js >= 22.13.0 (see `.nvmrc`)
 - npm >= 10
 - Modern browser with IndexedDB support
 
@@ -74,7 +74,7 @@ Dev server runs on http://localhost:5173 by default.
 ## Cross-device sync notes (relay hardening)
 
 - **Cross-origin isolation must match everywhere.** Evolu's SQLite worker wants
-  `Cross-Origin-Opener-Policy: same-origin` + `Cross-Origin-Embedder-Policy: require-corp`.
+  `Cross-Origin-Opener-Policy: same-origin` + `Cross-Origin-Embedder-Policy: credentialless`.
   These are set for the Vite dev/preview servers (`vite.config.ts`) **and** for the
   production deploy (`vercel.json`). If you host elsewhere, send the same two headers on
   the app's HTML responses — otherwise the deployed app runs un-isolated and can behave
@@ -85,13 +85,25 @@ Dev server runs on http://localhost:5173 by default.
   URL, no query string) — see the Evolu relay docs for self-hosting.
 - **Sync is background and currently unobservable.** Evolu 7.x exposes no live `SyncState`
   (the React `useSyncState` hook throws a TODO), so the app cannot confirm when a device has
-  finished uploading or downloading. Settings shows connectivity as an honest proxy, not a
-  "synced" guarantee.
-- **Photos never sync over the relay** (they live in IndexedDB, device-local by design). A
-  device restored from a recovery phrase gets structured data only. For a complete copy
-  including photos, use **Back up now → Restore from backup** in Settings.
+  finished uploading or downloading. Settings distinguishes disabled sync, offline mode
+  and enabled sync with unconfirmed delivery.
+- **Photos stay on the device.** A phrase can recover only structured data available
+  from the relay. Use a file backup to transfer available photos.
 
-## Current Status
+## Backup and restore
 
-- Data layer is defined and typed (schema, queries, mutations).
-- Feature pages are still minimal and need progressive UI wiring to Evolu.
+In Settings, **Encrypted backup** downloads a password-protected age file
+(`.bodycache`). **Back up now** downloads readable JSON. Files contain exercises,
+plans, sessions, sets, notes and available photos. They exclude the recovery
+phrase, profile, preferences and unsaved drafts. Keep the backup password
+separate. Losing it prevents recovery of the encrypted file.
+
+**Restore from backup** checks the file and previews the merge. Review matching
+rows before confirming. Back up the current device first. The supported JSON
+payload is at most 128 MiB. Check the message after importing for missing files
+and skipped records.
+
+## Development
+
+- [Design system](docs/design-system.md)
+- [Stability and design workstreams](docs/revamp-1-2.md)
