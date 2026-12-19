@@ -52,7 +52,10 @@ export interface WeekOverWeek {
 }
 
 /** This-week vs. previous-week training volume, for the trend chip. */
-export const weekOverWeek = (sets: readonly WeekStatSet[], now: Date = new Date()): WeekOverWeek => {
+export const weekOverWeek = (
+  sets: readonly WeekStatSet[],
+  now: Date = new Date(),
+): WeekOverWeek => {
   const thisStart = startOfWeek(now)
   const prevStart = startOfWeek(addDays(thisStart, -1))
   const thisWeekKg = rangeVolumeKg(sets, thisStart, addDays(thisStart, 7))
@@ -79,15 +82,27 @@ const prsSince = (sets: readonly WeekStatSet[], sinceMs: number): number => {
   let count = 0
   for (const [, group] of byExercise) {
     const type = (group.find((s) => s.exerciseType)?.exerciseType ?? 'strength') as ExerciseType
-    const working = workingSets(group)
-    const startedAt = (s: WeekStatSet) => (s.sessionStartedAt ? new Date(s.sessionStartedAt).getTime() : 0)
-    const current = working.filter((s) => s.sessionStartedAt && startedAt(s) >= sinceMs)
-    const prior = working.filter((s) => s.sessionStartedAt && startedAt(s) < sinceMs)
-    if (current.length === 0 || prior.length === 0) continue
-
-    const currentBest = bestSet(current, type)
-    if (!currentBest || (currentBest.weightKg ?? 0) <= 0) continue // weighted PRs only
-    if (isPersonalRecord(currentBest, prior, type)) count += 1
+    // A first-ever baseline and a later record can occur in the same week.
+    // Group simultaneous starts so ties in time cannot create a record.
+    const dated = workingSets(group).flatMap((set) => {
+      const at = Date.parse(set.sessionStartedAt ?? '')
+      return Number.isFinite(at) ? [{ set, at }] : []
+    })
+    const baseline = dated.reduce((earliest, row) => Math.min(earliest, row.at), Infinity)
+    const current: WeekStatSet[] = []
+    const prior: WeekStatSet[] = []
+    for (const { at, set } of dated) {
+      if (at < sinceMs || at === baseline) prior.push(set)
+      else current.push(set)
+    }
+    const best = bestSet(current, type)
+    if (
+      best &&
+      (best.weightKg ?? 0) > 0 &&
+      bestSet(prior, type) &&
+      isPersonalRecord(best, prior, type)
+    )
+      count++
   }
   return count
 }

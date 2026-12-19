@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  muscleSplit7Days,
-  prsThisWeek,
-  weekOverWeek,
-  type WeekStatSet,
-} from './weeklyStats'
+import { muscleSplit7Days, prsThisWeek, weekOverWeek, type WeekStatSet } from './weeklyStats'
 
 // A fixed reference week: Wed 11 Jun 2025 (week of Mon 9 → Sun 15).
 const NOW = new Date(2025, 5, 11, 14, 0, 0)
@@ -104,10 +99,7 @@ describe('muscleSplit7Days', () => {
   })
 
   it('excludes sets older than 7 days', () => {
-    const split = muscleSplit7Days(
-      [set('2025-06-01T08:00', { bodyPart: 'chest' })],
-      NOW,
-    )
+    const split = muscleSplit7Days([set('2025-06-01T08:00', { bodyPart: 'chest' })], NOW)
     expect(split).toEqual([])
   })
 
@@ -118,4 +110,11 @@ describe('muscleSplit7Days', () => {
     )
     expect(muscleSplit7Days(sets, NOW, 4)).toHaveLength(4)
   })
+})
+
+it('counts improvements on a baseline set earlier this week, excluding simultaneous starts', () => {
+  const first = set('2025-06-10T08:00', { weightKg: 60 })
+  const next = set('2025-06-11T08:00', { weightKg: 65 })
+  expect(prsThisWeek([first, next], NOW)).toBe(1)
+  expect(prsThisWeek([first, { ...next, sessionStartedAt: first.sessionStartedAt }], NOW)).toBe(0)
 })

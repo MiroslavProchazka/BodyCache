@@ -22,6 +22,7 @@ export interface PrSetInput extends MetricSet {
   readonly exerciseName: string | null
   readonly exerciseType: string | null
   readonly setType: string | null
+  readonly sessionStartedAt: string | null
   readonly sessionId: string | null
 }
 
@@ -35,9 +36,15 @@ export const sessionPersonalRecords = (
   currentSessionId: string,
   allSets: readonly PrSetInput[],
 ): PersonalRecord[] => {
+  const start = Date.parse(
+    allSets.find((s) => s.sessionId === currentSessionId)?.sessionStartedAt ?? '',
+  )
+  if (!Number.isFinite(start)) return []
   const byExercise = new Map<string, PrSetInput[]>()
   for (const s of allSets) {
-    if (!s.exerciseId) continue
+    if (!s.exerciseId || !s.sessionId) continue
+    if (s.sessionId !== currentSessionId && !(Date.parse(s.sessionStartedAt ?? '') < start))
+      continue
     const group = byExercise.get(s.exerciseId)
     if (group) group.push(s)
     else byExercise.set(s.exerciseId, [s])

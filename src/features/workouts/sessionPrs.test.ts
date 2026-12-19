@@ -7,6 +7,7 @@ const set = (over: Partial<PrSetInput>): PrSetInput => ({
   exerciseType: 'strength',
   setType: null,
   sessionId: 's1',
+  sessionStartedAt: over.sessionId === 's2' ? '2025-01-02' : '2025-01-01',
   weightKg: null,
   reps: null,
   addedWeightKg: null,
@@ -75,4 +76,14 @@ describe('prBadgeLabel', () => {
       ]),
     ).toBe('2 new personal records')
   })
+})
+
+it('keeps historical records after later improvements and excludes simultaneous or undated results', () => {
+  const first = set({ weightKg: 20, reps: 10 })
+  const second = set({ sessionId: 's2', weightKg: 25, reps: 10 })
+  const later = set({ sessionId: 's3', sessionStartedAt: '2025-01-03', weightKg: 30, reps: 10 })
+  expect(sessionPersonalRecords('s2', [later, first, second])).toHaveLength(1)
+  for (const sessionStartedAt of [null, 'bad', second.sessionStartedAt]) {
+    expect(sessionPersonalRecords('s2', [{ ...first, sessionStartedAt }, second])).toEqual([])
+  }
 })

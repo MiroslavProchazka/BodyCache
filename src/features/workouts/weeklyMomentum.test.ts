@@ -63,9 +63,11 @@ describe('weeklyMomentum', () => {
     expect(w.days.filter((d) => d.isToday)).toHaveLength(1)
   })
 
-  it('skips sets missing weight, reps, or a date', () => {
+  it('counts unweighted sets as activity once per day, excluding invalid dates', () => {
     const w = weeklyMomentum(
       [
+        { sessionStartedAt: 'bad', weightKg: 20, reps: 5 },
+        { sessionStartedAt: '2025-06-10T08:00', weightKg: null, reps: null },
         { sessionStartedAt: null, weightKg: 100, reps: 5 },
         { sessionStartedAt: new Date('2025-06-11T08:00').toISOString(), weightKg: null, reps: 5 },
         { sessionStartedAt: new Date('2025-06-11T08:00').toISOString(), weightKg: 100, reps: null },
@@ -73,5 +75,7 @@ describe('weeklyMomentum', () => {
       NOW,
     )
     expect(w.totalKg).toBe(0)
+    expect(w.activeDays).toBe(2)
+    expect(w.days[1].active).toBe(true)
   })
 })

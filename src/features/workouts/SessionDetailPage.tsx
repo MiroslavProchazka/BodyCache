@@ -39,7 +39,7 @@ export function SessionDetailPage() {
         <button
           type="button"
           onClick={() => navigate('/history')}
-          className="mt-3 font-semibold text-[#8b90f7]"
+          className="mt-3 font-semibold text-accent"
         >
           Back to history
         </button>
@@ -69,9 +69,10 @@ function SessionDetailInner({ session }: { session: WorkoutSessionRow }) {
   const prs = sessionPersonalRecords(String(session.id as WorkoutSessionId), allSets)
   const prExercises = new Set(prs.map((p) => p.exerciseId))
   const prSetIds = new Set<string>()
-  for (const g of groups) {
-    if (g.exerciseId && prExercises.has(g.exerciseId)) {
-      const top = bestSet(workingSets(g.sets), g.type)
+  for (const exerciseId of prExercises) {
+    const matching = groups.filter((g) => g.exerciseId === exerciseId)
+    if (matching.length) {
+      const top = bestSet(workingSets(matching.flatMap((g) => g.sets)), matching[0].type)
       if (top) prSetIds.add(String(top.id))
     }
   }
@@ -94,7 +95,7 @@ function SessionDetailInner({ session }: { session: WorkoutSessionRow }) {
 
   return (
     <>
-      <div className="px-[22px] pb-[150px] pt-[14px]">
+      <div className="px-gutter pb-6 pt-3.5">
         <header className="mb-[22px] flex items-center justify-between">
           <CircleButton onClick={() => navigate('/history')} label="Back">
             <ChevronLeft size={18} strokeWidth={1.75} />
@@ -102,7 +103,7 @@ function SessionDetailInner({ session }: { session: WorkoutSessionRow }) {
           <button
             type="button"
             onClick={() => navigate(`/history/${session.id as WorkoutSessionId}/edit`)}
-            className="text-[13px] font-semibold text-[#8b90f7]"
+            className="text-[13px] font-semibold text-accent"
           >
             Edit
           </button>
@@ -155,7 +156,7 @@ function SessionDetailInner({ session }: { session: WorkoutSessionRow }) {
         <button
           type="button"
           onClick={handleDelete}
-          className="text-[13.5px] font-semibold text-[#fa757e] active:scale-[0.99]"
+          className="text-[13.5px] font-semibold text-danger active:scale-[0.99]"
         >
           Delete workout
         </button>

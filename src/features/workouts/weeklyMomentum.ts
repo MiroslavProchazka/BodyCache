@@ -52,14 +52,17 @@ export const weeklyMomentum = (
   now: Date = new Date(),
 ): WeeklyMomentum => {
   const weekStart = startOfWeek(now)
+  const active = new Set<number>()
   const vols = [0, 0, 0, 0, 0, 0, 0]
 
   for (const s of sets) {
-    if (!s.sessionStartedAt || s.weightKg == null || s.reps == null) continue
+    if (!s.sessionStartedAt) continue
     const at = new Date(s.sessionStartedAt)
     const day = new Date(at.getFullYear(), at.getMonth(), at.getDate())
     const idx = Math.round((day.getTime() - weekStart.getTime()) / DAY_MS)
-    if (idx < 0 || idx > 6) continue
+    if (!Number.isFinite(idx) || idx < 0 || idx > 6) continue
+    active.add(idx)
+    if (s.weightKg == null || s.reps == null) continue
     vols[idx] += s.weightKg * s.reps
   }
 
@@ -67,13 +70,13 @@ export const weeklyMomentum = (
   const days: WeekDay[] = vols.map((v, i) => ({
     label: LABELS[i],
     volumeKg: v,
-    active: v > 0,
+    active: active.has(i),
     isToday: i === todayIdx,
   }))
 
   return {
     days,
     totalKg: vols.reduce((a, b) => a + b, 0),
-    activeDays: vols.filter((v) => v > 0).length,
+    activeDays: active.size,
   }
 }
