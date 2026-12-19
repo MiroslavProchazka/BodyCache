@@ -1,8 +1,9 @@
+import { useActiveWorkout } from './useActiveWorkout'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { useQuery } from '@evolu/react'
 import { ChevronLeft, Dumbbell } from 'lucide-react'
-import { activeWorkoutSession, allExercises, performedExercises } from '@/evolu/queries'
+import { allExercises, performedExercises } from '@/evolu/queries'
 import type { ExerciseRow, WorkoutSessionRow } from '@/evolu/rows'
 import type { ExerciseId, ExerciseType } from '@/evolu/schema'
 import { CircleButton } from '@/shared/components/CircleButton'
@@ -20,7 +21,7 @@ import { summaryLabel } from '@/features/exercises/lastPerformance'
  * active session.
  */
 export function AddExercisePage() {
-  const active = useQuery(activeWorkoutSession)[0]
+  const active = useActiveWorkout()
   if (!active) return <Navigate to="/" replace />
   return <AddExerciseInner session={active as WorkoutSessionRow} />
 }
@@ -77,7 +78,7 @@ function AddExerciseInner({ session }: { session: WorkoutSessionRow }) {
         <button
           type="button"
           onClick={() => navigate(`/library/new?session=${session.id}`)}
-          className="flex-none text-[13px] font-semibold text-[#8b90f7]"
+          className="flex-none text-[13px] font-semibold text-accent"
         >
           New
         </button>
@@ -106,9 +107,10 @@ export function SessionChip({ session }: { session: WorkoutSessionRow }) {
     return () => clearInterval(t)
   }, [])
   return (
-    <span className="inline-flex items-center gap-[6px] whitespace-nowrap rounded-full bg-neon/[0.16] px-[12px] py-[6px] text-[12px] font-bold text-[#8b90f7]">
+    <span className="inline-flex items-center gap-[6px] whitespace-nowrap rounded-full bg-neon/[0.16] px-[12px] py-[6px] text-[12px] font-bold text-accent">
       <Dumbbell size={13} strokeWidth={2} />
-      Adding to workout · <span className="tnum">{formatDurationSec(activeElapsedSec(session, now))}</span>
+      Adding to workout ·{' '}
+      <span className="tnum">{formatDurationSec(activeElapsedSec(session, now))}</span>
     </span>
   )
 }

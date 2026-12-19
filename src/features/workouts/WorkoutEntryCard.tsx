@@ -58,7 +58,7 @@ export function WorkoutEntryCard({
       <div className="flex items-center gap-[13px]">
         <button
           type="button"
-          onClick={() => navigate(`/workout/log/${entry.exerciseId as ExerciseId}`)}
+          onClick={() => navigate(`/workout/log/${entry.exerciseId as ExerciseId}/${entry.id}`)}
           className="flex min-h-[44px] min-w-0 flex-1 items-center gap-[13px] text-left transition-transform active:scale-[0.99]"
         >
           <ExerciseTile

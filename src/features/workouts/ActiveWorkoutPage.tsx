@@ -1,8 +1,11 @@
+import { clearSessionDrafts, hasSessionDrafts } from './logDraft'
+import { useToast } from '@/shared/components/Toast'
+import { useActiveWorkout } from './useActiveWorkout'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@evolu/react'
 import { Check, ChevronLeft, Dumbbell, Layers, Pause, Play, Plus } from 'lucide-react'
-import { activeWorkoutSession, completedSetsForSession, sessionExercises } from '@/evolu/queries'
+import { completedSetsForSession, sessionExercises } from '@/evolu/queries'
 import { useBodyCacheMutations } from '@/evolu/mutations'
 import type { SessionExerciseRow, WorkoutSessionRow } from '@/evolu/rows'
 import type { WorkoutExerciseId, WorkoutSessionId } from '@/evolu/schema'
@@ -25,7 +28,7 @@ import { MuscleDistributionCard } from './MuscleDistributionCard'
 /** The live session: elapsed timer, logged exercises, add, pause, and finish. */
 export function ActiveWorkoutPage() {
   const navigate = useNavigate()
-  const active = useQuery(activeWorkoutSession)[0]
+  const active = useActiveWorkout()
 
   // Evolu's WASM worker processes INSERTs asynchronously: the reactive query
   // returns [] on the very first render after navigate('/workout'). Delay the
@@ -37,11 +40,12 @@ export function ActiveWorkoutPage() {
   }, [active, navigate])
 
   if (!active) return null
-  return <ActiveWorkoutInner session={active as WorkoutSessionRow} />
+  return <ActiveWorkoutInner key={active.id} session={active as WorkoutSessionRow} />
 }
 
 function ActiveWorkoutInner({ session }: { session: WorkoutSessionRow }) {
   const navigate = useNavigate()
+  const { showToast } = useToast()
   const { unit } = useUnits()
   const {
     finishWorkoutSession,
@@ -58,7 +62,7 @@ function ActiveWorkoutInner({ session }: { session: WorkoutSessionRow }) {
 
   const [now, setNow] = useState(() => new Date().toISOString())
   const [confirm, setConfirm] = useState<
-    null | { kind: 'discard' } | { kind: 'remove'; entry: SessionExerciseRow }
+    null | { kind: 'finish' } | { kind: 'discard' } | { kind: 'remove'; entry: SessionExerciseRow }
   >(null)
   useEffect(() => {
     const t = setInterval(() => setNow(new Date().toISOString()), 1000)
@@ -119,8 +123,15 @@ function ActiveWorkoutInner({ session }: { session: WorkoutSessionRow }) {
 
   const handleFinish = () => {
     if (!canFinish) return
-    finishWorkoutSession(session.id, elapsedSec)
-    navigate('/workout/finish', { state: { sessionId: session.id } })
+    if (confirm?.kind !== 'finish' && hasSessionDrafts(session.id)) {
+      setConfirm({ kind: 'finish' })
+      return
+    }
+    const result = finishWorkoutSession(session.id, elapsedSec, () => {
+      clearSessionDrafts(session.id)
+      navigate('/workout/finish', { state: { sessionId: session.id } })
+    })
+    if (!result.ok) showToast('Could not finish workout')
   }
 
   const handlePauseToggle = () => {
@@ -133,26 +144,38 @@ function ActiveWorkoutInner({ session }: { session: WorkoutSessionRow }) {
   }
 
   const confirmTitle =
-    confirm?.kind === 'remove'
-      ? `Remove ${confirm.entry.exerciseName} from this workout?`
-      : empty
-        ? 'Discard this empty workout?'
-        : 'Discard this workout?'
+    confirm?.kind === 'finish'
+      ? 'Finish without saving drafts?'
+      : confirm?.kind === 'remove'
+        ? `Remove ${confirm.entry.exerciseName} from this workout?`
+        : empty
+          ? 'Discard this empty workout?'
+          : 'Discard this workout?'
   const confirmBody =
-    confirm?.kind === 'discard' && !empty
-      ? 'Everything you logged will be lost. This can’t be undone.'
-      : undefined
+    confirm?.kind === 'finish'
+      ? 'Only saved sets will count. Cancel to review unfinished entries, or finish and discard their drafts.'
+      : confirm?.kind === 'discard' && !empty
+        ? 'Everything you logged will be lost. This can’t be undone.'
+        : undefined
 
   const runConfirmedAction = () => {
     if (!confirm) return
+    if (confirm.kind === 'finish') {
+      handleFinish()
+      setConfirm(null)
+      return
+    }
     if (confirm.kind === 'remove') {
       removeExerciseFromWorkout(confirm.entry.id as WorkoutExerciseId)
       setConfirm(null)
       return
     }
-    discardWorkoutSession(session.id)
+    const result = discardWorkoutSession(session.id, () => {
+      clearSessionDrafts(session.id)
+      navigate('/', { replace: true })
+    })
+    if (!result.ok) showToast('Could not discard workout')
     setConfirm(null)
-    navigate('/', { replace: true })
   }
 
   const entry = (e: SessionExerciseRow, linkable: boolean) => (
@@ -170,7 +193,7 @@ function ActiveWorkoutInner({ session }: { session: WorkoutSessionRow }) {
 
   return (
     <>
-      <div className="px-[22px] pb-[150px] pt-[14px]">
+      <div className="px-gutter pb-6 pt-3.5">
         <header className="mb-6 flex items-center justify-between">
           <CircleButton onClick={() => navigate('/')} label="Back to home">
             <ChevronLeft size={18} strokeWidth={1.75} />
@@ -243,10 +266,10 @@ function ActiveWorkoutInner({ session }: { session: WorkoutSessionRow }) {
           onClick={() => navigate('/workout/add')}
           className="mt-[18px] flex min-h-[44px] w-full items-center gap-[13px] text-left transition-transform active:scale-[0.99]"
         >
-          <span className="flex h-[42px] w-[42px] flex-none items-center justify-center rounded-[14px] border border-dashed border-white/[0.22] text-[#8b90f7]">
+          <span className="flex h-[42px] w-[42px] flex-none items-center justify-center rounded-[14px] border border-dashed border-white/[0.22] text-accent">
             <Plus size={20} strokeWidth={2} />
           </span>
-          <span className="text-[14.5px] font-semibold text-[#8b90f7]">Add exercise</span>
+          <span className="text-[14.5px] font-semibold text-accent">Add exercise</span>
         </button>
 
         <MuscleDistributionCard sessionId={session.id as WorkoutSessionId} />
@@ -278,7 +301,13 @@ function ActiveWorkoutInner({ session }: { session: WorkoutSessionRow }) {
         open={confirm !== null}
         title={confirmTitle}
         body={confirmBody}
-        confirmLabel={confirm?.kind === 'remove' ? 'Remove' : 'Discard'}
+        confirmLabel={
+          confirm?.kind === 'finish'
+            ? 'Finish and discard drafts'
+            : confirm?.kind === 'remove'
+              ? 'Remove'
+              : 'Discard'
+        }
         confirmVariant="destructive"
         onConfirm={runConfirmedAction}
         onClose={() => setConfirm(null)}

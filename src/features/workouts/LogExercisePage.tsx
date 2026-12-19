@@ -3,20 +3,13 @@ import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@evolu/react'
 import { ChevronLeft, Copy, Plus, Minus, X, Check, Timer } from 'lucide-react'
 import {
-  activeWorkoutSession,
   exerciseById,
   sessionExercises,
   setsForWorkoutExercise,
   completedSetsForExercise,
 } from '@/evolu/queries'
 import { useBodyCacheMutations } from '@/evolu/mutations'
-import type {
-  ExerciseId,
-  ExerciseType,
-  SetType,
-  WorkoutExerciseId,
-  WorkoutSessionId,
-} from '@/evolu/schema'
+import type { ExerciseId, ExerciseType, WorkoutExerciseId, WorkoutSessionId } from '@/evolu/schema'
 import { CircleButton } from '@/shared/components/CircleButton'
 import { Button } from '@/shared/components/Button'
 import { Divider } from '@/shared/components/Divider'
@@ -32,59 +25,59 @@ import {
   type Unit,
 } from '@/shared/utils/units'
 import {
+  groupSessions,
   previousSession,
   sessionTrend,
   bestSet,
   isPersonalRecord,
   workingSets,
-  type MetricSet,
 } from '@/shared/utils/exerciseStats'
 import { TrendBadge } from '@/features/exercises/TrendBadge'
 import { PrBadge } from '@/features/exercises/PrBadge'
 import { toHistorySets } from '@/features/exercises/history'
-import { nextOrderIndex } from '@/features/plans/planToSession'
+import {
+  draftKey,
+  loadDraft,
+  storeDraft,
+  setRevision,
+  type DraftRow,
+  type DraftSet,
+} from './logDraft'
+import { useActiveWorkout } from './useActiveWorkout'
+import { saveLog } from './saveLog'
 import { SET_FIELDS, DEFAULT_VALUES, type SetFieldDef, type SetFieldKey } from './setFields'
 import { SetTypeTag } from './SetTypeTag'
 import { narrowSetType, nextSetType, setTypeLabel } from './setTypes'
 import { RPE_VALUES, clampRpe, formatRpe } from './rpe'
-
-/** A set being edited: the active values for its type's fields, in kg/native units. */
-type DraftSet = Partial<Record<SetFieldKey, number>>
-
-/** A draft set row: its metric values, an optional set type and optional RPE. */
-interface DraftRow {
-  fields: DraftSet
-  setType: SetType | null
-  rpe: number | null
-}
-
-/** A draft as a `MetricSet` for PR comparison; metrics it doesn't carry are null. */
-const metricOf = (d: DraftSet): MetricSet => ({
-  weightKg: d.weightKg ?? null,
-  reps: d.reps ?? null,
-  addedWeightKg: d.addedWeightKg ?? null,
-  assistanceWeightKg: null,
-  durationSec: d.durationSec ?? null,
-  distanceMeters: d.distanceMeters ?? null,
-  elevationMeters: d.elevationMeters ?? null,
-})
 
 /** Clamp a canonical field value: ≥0, whole numbers for integer fields, else 0.1. */
 const clampFieldValue = (value: number, f: SetFieldDef): number =>
   Math.max(0, f.integer ? Math.round(value) : Math.round(value * 10) / 10)
 
 export function LogExercisePage() {
-  const active = useQuery(activeWorkoutSession)[0]
-  const { exerciseId } = useParams<{ exerciseId: string }>()
+  const active = useActiveWorkout()
+  const { exerciseId, entryId } = useParams()
   if (!active) return <Navigate to="/" replace />
   if (!exerciseId) return <Navigate to="/workout" replace />
-  return <LogInner sessionId={active.id} exerciseId={exerciseId as ExerciseId} />
+  return (
+    <LogInner
+      key={draftKey(active.id, exerciseId, entryId)}
+      sessionId={active.id}
+      startedAt={active.startedAt}
+      exerciseId={exerciseId as ExerciseId}
+      requestedId={entryId}
+    />
+  )
 }
 
 function LogInner({
   sessionId,
   exerciseId,
+  requestedId,
+  startedAt,
 }: {
+  requestedId?: string
+  startedAt: string | null
   sessionId: WorkoutSessionId
   exerciseId: ExerciseId
 }) {
@@ -92,26 +85,53 @@ function LogInner({
   const { unit } = useUnits()
   const { showToast } = useToast()
   const rest = useRestTimer()
-  const { addExerciseToWorkout, addSet, removeSet } = useBodyCacheMutations()
+  const mutations = useBodyCacheMutations()
 
   const exercise = useQuery(exerciseById(exerciseId))[0]
   const entries = useQuery(sessionExercises(sessionId))
-  const existing = entries.find((e) => String(e.exerciseId) === String(exerciseId))
-  const existingSets = useQuery(
-    setsForWorkoutExercise((existing?.id ?? '') as WorkoutExerciseId),
+  // Legacy add links have only the exercise ID. Never silently pick the first
+  // block if there are two. Pin the selection while a save is in flight.
+  const matches = entries.filter((entry) => entry.exerciseId === exerciseId)
+  const [entryId] = useState(() =>
+    requestedId
+      ? matches.find((entry) => entry.id === requestedId)?.id
+      : matches.length === 1
+        ? matches[0].id
+        : undefined,
   )
-  const history = toHistorySets(useQuery(completedSetsForExercise(exerciseId)))
+  const existingSets = useQuery(setsForWorkoutExercise(entryId ?? ('' as WorkoutExerciseId)))
+  const key = draftKey(sessionId, exerciseId, entryId)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const busy = useRef(false)
+  const mounted = useRef(true)
+  const [error, setError] = useState('')
+  const [storageError, setStorageError] = useState(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
 
+  const allSets = toHistorySets(useQuery(completedSetsForExercise(exerciseId)))
+  const history = allSets.filter(
+    (s) =>
+      s.sessionId !== sessionId && Date.parse(s.sessionStartedAt) < Date.parse(startedAt ?? ''),
+  )
   const type = (exercise?.type as ExerciseType) ?? 'strength'
   const fields = SET_FIELDS[type]
-  const prev = previousSession(history, sessionId)
+  const prev = previousSession(history)
   const trend = sessionTrend(history, type, sessionId)
-  // The "stored best" to beat: every working (non-warm-up) completed set from
-  // prior sessions. We exclude the in-progress session so today's own sets
-  // never count as the record a set has to beat, and warm-ups never count.
-  const priorSets = workingSets(
-    history.filter((s) => String(s.sessionId) !== String(sessionId)),
-  )
+
+  // Only award the best persisted set across this workout's blocks. A first
+  // workout is a baseline. Later workouts never affect an older record.
+  const priorSets = workingSets(history)
+  const best = bestSet(workingSets(allSets.filter((s) => s.sessionId === sessionId)), type)
+  const record =
+    best && (best.weightKg ?? 0) > 0 && priorSets.length && isPersonalRecord(best, priorSets, type)
+      ? best
+      : null
 
   /** Read the type's fields off a source row, falling back to defaults. */
   const fieldsOf = (source: Partial<Record<SetFieldKey, number | null>> | null): DraftSet => {
@@ -123,9 +143,12 @@ function LogInner({
   // Seed once: existing sets (editing) → previous top working set → defaults.
   // RPE is a felt value, not a target, so it's only seeded when editing real
   // logged sets — never pre-filled from history the way metrics are.
-  const [draft, setDraft] = useState<DraftRow[]>(() => {
-    if (existing && existingSets.length > 0)
+  const [revision] = useState(() => setRevision(existingSets))
+  const [seed] = useState<DraftRow[]>(() => {
+    if (entryId && existingSets.length > 0)
       return existingSets.map((s) => ({
+        id: s.id,
+        planned: s.completedAt == null ? true : undefined,
         fields: fieldsOf(s),
         setType: narrowSetType(s.setType),
         rpe: clampRpe(s.rpe),
@@ -133,6 +156,17 @@ function LogInner({
     const top = prev ? bestSet(workingSets(prev.sets), type) : null
     return [{ fields: fieldsOf(top), setType: null, rpe: null }]
   })
+
+  const [draft, setDraft] = useState(() => loadDraft(key, existingSets, fields) ?? seed)
+  useEffect(() => {
+    if (draft !== seed) setStorageError(!storeDraft(key, draft, revision))
+  }, [draft, seed, key, revision])
+  const discardDraft = () => {
+    setStorageError(!storeDraft(key, null, revision))
+    setDraft(seed)
+    setRpePickerRow(null)
+    setError('')
+  }
 
   // Which row's RPE picker is expanded (only one open at a time), or null.
   const [rpePickerRow, setRpePickerRow] = useState<number | null>(null)
@@ -169,9 +203,7 @@ function LogInner({
   /** Set a row's RPE, or clear it when the current value is tapped again. */
   const setRpe = (index: number, value: number) => {
     setDraft((ds) =>
-      ds.map((row, j) =>
-        j === index ? { ...row, rpe: row.rpe === value ? null : value } : row,
-      ),
+      ds.map((row, j) => (j === index ? { ...row, rpe: row.rpe === value ? null : value } : row)),
     )
     setRpePickerRow(null)
   }
@@ -184,60 +216,100 @@ function LogInner({
       { fields: { ...(ds[ds.length - 1]?.fields ?? fieldsOf(null)) }, setType: null, rpe: null },
     ])
 
-  const removeDraftSet = (index: number) =>
+  const removeDraftSet = (index: number) => {
+    setRpePickerRow(null)
     setDraft((ds) => ds.filter((_, j) => j !== index))
+  }
 
   const copyPrevious = () => {
     if (!prev || prev.sets.length === 0) return
-    setDraft(
-      prev.sets.map((s) => ({
-        fields: fieldsOf(s),
-        setType: narrowSetType(s.setType),
-        rpe: clampRpe(s.rpe),
-      })),
-    )
+    // Copy values, never IDs or completion state. Keep extra rows until
+    // explicitly removed, even when last time had fewer sets.
+    const copied = prev.sets.map((s, i) => ({
+      ...draft[i],
+      fields: fieldsOf(s),
+      setType: narrowSetType(s.setType),
+      rpe: clampRpe(s.rpe),
+    }))
+    setDraft([...copied, ...draft.slice(copied.length)])
     showToast('Copied last workout')
   }
 
-  // A draft counts when its rep count (or, for repless types, its primary
-  // metric) is positive — mirrors the prototype's "reps > 0" rule.
-  const repsField = fields.find((f) => f.key === 'reps')
-  const isValid = (d: DraftSet) =>
-    repsField ? (d.reps ?? 0) > 0 : (d[fields[0].key] ?? 0) > 0
-  const validCount = draft.filter((row) => isValid(row.fields)).length
+  const primary = type === 'distance' ? 'distanceMeters' : type === 'timed' ? 'durationSec' : 'reps'
+  const validCount = draft.filter((r) => !r.planned && (r.fields[primary] ?? 0) > 0).length
 
   const handleSave = () => {
-    const valid = draft.filter((row) => isValid(row.fields))
-    if (valid.length === 0) {
-      navigate('/workout')
+    if (busy.current) return
+    if (revision !== setRevision(existingSets)) {
+      setError('These sets changed elsewhere. Reopen the exercise to review them before saving.')
       return
     }
-    let workoutExerciseId = existing?.id
-    if (!workoutExerciseId) {
-      // Append one past the current max index — not `entries.length`, which
-      // collides with an existing index whenever the list has gaps (a plan
-      // whose exercises aren't contiguously indexed, or after a removal). A
-      // collision gives two exercises the same `orderIndex`, and the
-      // swap-based reorder can't move them apart. Mirrors the edit-session add.
-      const created = addExerciseToWorkout(sessionId, exerciseId, nextOrderIndex(entries))
-      if (!created.ok) return
-      workoutExerciseId = created.value.id
-    } else {
-      // Replace the entry's sets with the freshly-edited draft.
-      for (const s of existingSets) removeSet(s.id)
+    if (draft.some((row) => !row.planned && !(Number(row.fields[primary]) > 0))) {
+      setError(
+        'Enter a positive value for ' +
+          fields.find((f) => f.key === primary)?.label +
+          ' in each completed set.',
+      )
+      return
     }
-    const now = new Date().toISOString()
-    valid.forEach((row, i) => {
-      addSet(workoutExerciseId, {
-        orderIndex: i,
-        completedAt: now,
-        setType: row.setType,
-        rpe: row.rpe,
-        ...row.fields,
-      })
-    })
-    showToast('Set saved')
-    navigate('/workout')
+    busy.current = true
+    setSaving(true)
+    setError('')
+    const timeout = window.setTimeout(() => {
+      if (mounted.current)
+        setError('Save not confirmed. Reopen this exercise to check before trying again.')
+    }, 15000)
+    const finish = (saved = true) => {
+      window.clearTimeout(timeout)
+      storeDraft(key, null, revision)
+      if (!mounted.current) return
+      if (saved) showToast('Changes saved')
+      navigate('/workout')
+    }
+    try {
+      const result = saveLog(
+        mutations,
+        { sessionId, exerciseId, entryId, entries, sets: existingSets, draft, fields },
+        finish,
+      )
+      if (result === 'pending') return
+      if (result === 'unchanged') {
+        finish(false)
+        return
+      }
+    } catch {
+      // Synchronous database failures must leave the draft editable.
+    }
+    window.clearTimeout(timeout)
+    busy.current = false
+    setSaving(false)
+    setError('Could not save your sets. Your changes are still here.')
+  }
+
+  if ((requestedId && !entryId) || (entryId && !matches.some((e) => e.id === entryId))) {
+    return <Navigate to="/workout" replace />
+  }
+  if (!entryId && matches.length && !saving) {
+    return (
+      <div className="space-y-3 px-[22px] py-8">
+        <h1 className="text-lg font-semibold">Choose a workout block</h1>
+        {matches.map((entry) => (
+          <Button
+            key={entry.id}
+            fullWidth
+            variant="secondary"
+            onClick={() =>
+              navigate('/workout/log/' + exerciseId + '/' + entry.id, { replace: true })
+            }
+          >
+            {entries.indexOf(entry) + 1}. {entry.exerciseName}
+          </Button>
+        ))}
+        <Button fullWidth onClick={() => navigate('/workout')}>
+          Back to workout
+        </Button>
+      </div>
+    )
   }
 
   if (!exercise) {
@@ -247,7 +319,7 @@ function LogInner({
         <button
           type="button"
           onClick={() => navigate('/workout')}
-          className="mt-3 font-semibold text-[#8b90f7]"
+          className="mt-3 font-semibold text-accent"
         >
           Back to workout
         </button>
@@ -258,7 +330,10 @@ function LogInner({
   return (
     <div className="px-[22px] pb-[40px] pt-[14px]">
       <header className="mb-[22px] flex items-center gap-3">
-        <CircleButton onClick={() => navigate('/workout')} label="Back">
+        <CircleButton
+          onClick={() => (historyOpen ? setHistoryOpen(false) : navigate('/workout'))}
+          label="Back"
+        >
           <ChevronLeft size={18} strokeWidth={1.75} />
         </CircleButton>
         <div className="min-w-0 flex-1 text-center">
@@ -268,132 +343,201 @@ function LogInner({
         </div>
         <button
           type="button"
-          onClick={() => navigate(`/library/${exerciseId}`)}
-          className="flex-none text-[13px] font-semibold text-[#8b90f7]"
+          onClick={() => setHistoryOpen(!historyOpen)}
+          aria-expanded={historyOpen}
+          className="flex-none text-[13px] font-semibold text-accent"
         >
           History
         </button>
       </header>
 
-      {/* Draft sets — each a flat editor block. */}
-      {draft.map((row, i) => (
-        <div key={i}>
-          {i > 0 && <Divider className="my-5" />}
-          <div className="mb-[14px] flex items-center gap-2">
-            <span className="whitespace-nowrap rounded-lg bg-neon/[0.16] px-[10px] py-1 text-[12.5px] font-semibold text-[#8b90f7]">
-              Set {i + 1}
-            </span>
-            {/* Tap to cycle the set type (Normal → Warm-up → Drop → Failure). */}
-            <button
-              type="button"
-              onClick={() => cycleType(i)}
-              aria-label={`Set ${i + 1} type: ${setTypeLabel(row.setType)}`}
-              className="whitespace-nowrap rounded-lg border border-white/10 px-[10px] py-1 text-[12px] font-semibold text-muted active:scale-[0.97]"
-            >
-              {setTypeLabel(row.setType)}
-            </button>
-            {/* Optional perceived exertion: tap to open a 1–10 picker. */}
-            <button
-              type="button"
-              onClick={() => setRpePickerRow((r) => (r === i ? null : i))}
-              aria-label={`Set ${i + 1} RPE: ${row.rpe ?? 'not set'}`}
-              aria-expanded={rpePickerRow === i}
-              className={`whitespace-nowrap rounded-lg border px-[10px] py-1 text-[12px] font-semibold active:scale-[0.97] ${
-                row.rpe != null
-                  ? 'border-neon/40 bg-neon/[0.16] text-[#8b90f7]'
-                  : 'border-white/10 text-muted'
-              }`}
-            >
-              {formatRpe(row.rpe)}
-            </button>
-            {row.setType !== 'warmup' &&
-              isPersonalRecord(metricOf(row.fields), priorSets, type) && <PrBadge />}
-            <span className="flex-1" />
-            {draft.length > 1 && (
-              <button
-                type="button"
-                onClick={() => removeDraftSet(i)}
-                aria-label={`Remove set ${i + 1}`}
-                className="flex h-[30px] w-[30px] flex-none items-center justify-center rounded-full text-faint active:scale-[0.94]"
-              >
-                <X size={17} strokeWidth={1.9} />
-              </button>
-            )}
-          </div>
-          {rpePickerRow === i && (
-            <div
-              role="group"
-              aria-label={`Set ${i + 1} RPE`}
-              className="mb-[18px] flex flex-wrap gap-2"
-            >
-              {RPE_VALUES.map((v) => (
-                <button
-                  key={v}
-                  type="button"
-                  onClick={() => setRpe(i, v)}
-                  aria-pressed={row.rpe === v}
-                  className={`h-9 min-w-9 flex-1 rounded-lg border text-[14px] font-semibold tnum active:scale-[0.95] ${
-                    row.rpe === v
-                      ? 'border-neon/50 bg-neon/[0.16] text-[#8b90f7]'
-                      : 'border-white/10 bg-inset text-soft'
-                  }`}
-                >
-                  {v}
-                </button>
+      {historyOpen && (
+        <section
+          aria-label="Exercise history"
+          className="mb-5 max-h-64 overflow-auto rounded-2xl bg-surface p-4 text-sm"
+        >
+          {!prev && <p>No previous workouts.</p>}
+          {groupSessions(history).map((group) => (
+            <div className="mb-3" key={group.sessionId}>
+              <h2 className="font-semibold">{formatRelativeDay(group.startedAt)}</h2>
+              {group.sets.map((set) => (
+                <p key={set.id}>{formatSetSummary(set, type, unit)}</p>
               ))}
             </div>
-          )}
-          <div className="mb-2 flex flex-col gap-[14px]">
-            {fields.map((f, idx) => (
-              <StepperField
-                key={f.key}
-                field={f}
-                value={row.fields[f.key] ?? 0}
-                unit={unit}
-                large={idx === 0}
-                onStep={(dir) => step(i, f, dir)}
-                onCommit={(v) => setValue(i, f, v)}
-              />
-            ))}
+          ))}
+          <button
+            type="button"
+            className="min-h-11 font-semibold text-accent"
+            onClick={() => setHistoryOpen(false)}
+          >
+            Close history
+          </button>
+        </section>
+      )}
+      {storageError && (
+        <p role="alert">Local draft unavailable. Save before leaving this screen.</p>
+      )}
+      <fieldset disabled={saving} className="min-w-0">
+        {draft !== seed && (
+          <div className="mb-3 flex items-center justify-between text-sm text-muted">
+            <span>Unsaved draft</span>
+            <button
+              type="button"
+              className="min-h-11 font-semibold text-accent"
+              onClick={discardDraft}
+            >
+              Discard changes
+            </button>
           </div>
+        )}
+        {/* Draft sets — each a flat editor block. */}
+        {draft.map((row, i) => (
+          <div key={row.id ?? i}>
+            {i > 0 && <Divider className="my-5" />}
+            <div className="mb-[14px] flex items-center gap-2">
+              <span className="whitespace-nowrap rounded-lg bg-neon/[0.16] px-[10px] py-1 text-[12.5px] font-semibold text-accent">
+                Set {i + 1}
+              </span>
+              {/* Tap to cycle the set type (Normal → Warm-up → Drop → Failure). */}
+              <button
+                type="button"
+                onClick={() => cycleType(i)}
+                aria-label={`Set ${i + 1} type: ${setTypeLabel(row.setType)}`}
+                className="whitespace-nowrap rounded-lg border border-white/10 px-[10px] py-1 text-[12px] font-semibold text-muted active:scale-[0.97]"
+              >
+                {setTypeLabel(row.setType)}
+              </button>
+              {/* Optional perceived exertion: tap to open a 1–10 picker. */}
+              <button
+                type="button"
+                onClick={() => setRpePickerRow((r) => (r === i ? null : i))}
+                aria-label={`Set ${i + 1} RPE: ${row.rpe ?? 'not set'}`}
+                aria-expanded={rpePickerRow === i}
+                className={`whitespace-nowrap rounded-lg border px-[10px] py-1 text-[12px] font-semibold active:scale-[0.97] ${
+                  row.rpe != null
+                    ? 'border-neon/40 bg-neon/[0.16] text-accent'
+                    : 'border-white/10 text-muted'
+                }`}
+              >
+                {formatRpe(row.rpe)}
+              </button>
+              {record &&
+                record.id === row.id &&
+                row.setType !== 'warmup' &&
+                fields.every(
+                  ({ key }) => row.fields[key] === (record[key] ?? DEFAULT_VALUES[key]),
+                ) && <PrBadge />}
+              <span className="flex-1" />
+              {draft.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => removeDraftSet(i)}
+                  aria-label={`Remove set ${i + 1}`}
+                  className="flex h-[30px] w-[30px] flex-none items-center justify-center rounded-full text-faint active:scale-[0.94]"
+                >
+                  <X size={17} strokeWidth={1.9} />
+                </button>
+              )}
+            </div>
+            {row.planned !== undefined && (
+              <label className="mb-3 flex min-h-11 items-center gap-2 text-sm text-soft">
+                <input
+                  type="checkbox"
+                  className="h-5 w-5"
+                  checked={!row.planned}
+                  onChange={() =>
+                    setDraft((rows) =>
+                      rows.map((r, j) => (i === j ? { ...r, planned: !r.planned } : r)),
+                    )
+                  }
+                />
+                Set {i + 1} completed
+              </label>
+            )}
+            {rpePickerRow === i && (
+              <div
+                role="group"
+                aria-label={`Set ${i + 1} RPE`}
+                className="mb-[18px] flex flex-wrap gap-2"
+              >
+                {RPE_VALUES.map((v) => (
+                  <button
+                    key={v}
+                    type="button"
+                    onClick={() => setRpe(i, v)}
+                    aria-pressed={row.rpe === v}
+                    className={`h-9 min-w-9 flex-1 rounded-lg border text-[14px] font-semibold tnum active:scale-[0.95] ${
+                      row.rpe === v
+                        ? 'border-neon/50 bg-neon/[0.16] text-accent'
+                        : 'border-white/10 bg-inset text-soft'
+                    }`}
+                  >
+                    {v}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="mb-2 flex flex-col gap-[14px]">
+              {fields.map((f, idx) => (
+                <StepperField
+                  key={f.key}
+                  field={f}
+                  value={row.fields[f.key] ?? 0}
+                  unit={unit}
+                  large={idx === 0}
+                  onStep={(dir) => step(i, f, dir)}
+                  onCommit={(v) => setValue(i, f, v)}
+                />
+              ))}
+            </div>
+          </div>
+        ))}
+
+        <div className="mb-[22px] mt-[18px] flex gap-2">
+          <button
+            type="button"
+            onClick={addDraftSet}
+            className="flex flex-1 items-center justify-center gap-2 rounded-full border-[1.5px] border-dashed border-white/[0.16] py-[13px] text-[14.5px] font-semibold text-muted active:scale-[0.99]"
+          >
+            <Plus size={18} strokeWidth={2} />
+            Add set
+          </button>
+          <button
+            type="button"
+            onClick={() => rest.start()}
+            aria-label="Start rest timer"
+            className="flex items-center justify-center gap-2 rounded-full border border-white/[0.08] bg-inset px-[18px] text-[14.5px] font-semibold text-soft active:scale-[0.98]"
+          >
+            <Timer size={18} strokeWidth={2} />
+            Rest
+          </button>
         </div>
-      ))}
 
-      <div className="mb-[22px] mt-[18px] flex gap-2">
-        <button
-          type="button"
-          onClick={addDraftSet}
-          className="flex flex-1 items-center justify-center gap-2 rounded-full border-[1.5px] border-dashed border-white/[0.16] py-[13px] text-[14.5px] font-semibold text-muted active:scale-[0.99]"
+        <Button
+          variant="secondary"
+          fullWidth
+          onClick={copyPrevious}
+          disabled={!prev}
+          className="mb-[18px]"
         >
-          <Plus size={18} strokeWidth={2} />
-          Add set
-        </button>
-        <button
-          type="button"
-          onClick={() => rest.start()}
-          aria-label="Start rest timer"
-          className="flex items-center justify-center gap-2 rounded-full border border-white/[0.08] bg-inset px-[18px] text-[14.5px] font-semibold text-soft active:scale-[0.98]"
-        >
-          <Timer size={18} strokeWidth={2} />
-          Rest
-        </button>
-      </div>
+          <Copy size={17} strokeWidth={1.75} />
+          Copy last workout
+        </Button>
 
-      <Button
-        variant="primary"
-        fullWidth
-        onClick={copyPrevious}
-        disabled={!prev}
-        className="mb-[18px] !border !border-white/[0.08] !bg-inset !bg-none !py-[13px] !text-[14px] !text-soft !shadow-none"
-      >
-        <Copy size={17} strokeWidth={1.75} />
-        Copy last workout
-      </Button>
-
-      <Button variant="primary" fullWidth onClick={handleSave}>
-        <Check size={19} strokeWidth={2} />
-        Save {validCount} {validCount === 1 ? 'set' : 'sets'}
-      </Button>
+        <Button variant="primary" fullWidth onClick={handleSave}>
+          <Check size={19} strokeWidth={2} />
+          {saving
+            ? 'Saving…'
+            : draft.some((r) => r.planned)
+              ? 'Save changes'
+              : 'Save ' + validCount + (validCount === 1 ? ' set' : ' sets')}
+        </Button>
+      </fieldset>
+      {error && (
+        <p role="alert" className="mt-4 text-sm text-danger">
+          {error}
+        </p>
+      )}
 
       {/* Previous performance — the memory aid, recalled below the entry area. */}
       <Divider className="my-6" />
@@ -437,7 +581,7 @@ function LogInner({
  * A single set-field control (SPEC steppers + TWEAK T6 typed entry): a −/+
  * stepper on either side of a big, editable value. The value is a real input
  * (`inputmode` decimal/numeric) that selects on focus, shows a neon-outlined
- * inset box while focused, and commits on blur — clamped to ≥0, floored for
+ * inset box while focused, and caches valid values as typed — clamped to ≥0, rounded for
  * integer fields, reverting to the previous value when left empty. Weight is
  * typed in the active unit and stored back in kg; minutes are typed as minutes.
  */
@@ -474,20 +618,18 @@ function StepperField({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, unit, focused])
 
-  const commit = () => {
-    setFocused(false)
-    const t = text.trim()
+  const change = (raw: string) => {
+    setText(raw)
+    const t = raw.trim().replace(',', '.')
     const n = Number(t)
-    if (t === '' || !Number.isFinite(n)) {
-      setText(toDisplay(value)) // empty / invalid → revert to previous value
-      return
-    }
+    if (t === '' || !Number.isFinite(n)) return
     const canonical = field.isWeight
       ? fromDisplayWeight(n, unit)
       : field.displayAsMinutes
         ? n * 60
         : n
-    onCommit(clampFieldValue(canonical, field))
+    const clamped = clampFieldValue(canonical, field)
+    if (clamped <= Number.MAX_SAFE_INTEGER) onCommit(clamped)
   }
 
   const label = field.isWeight ? `${field.label} (${unit})` : field.label
@@ -510,8 +652,8 @@ function StepperField({
             setFocused(true)
             e.currentTarget.select()
           }}
-          onChange={(e) => setText(e.target.value)}
-          onBlur={commit}
+          onChange={(e) => change(e.target.value)}
+          onBlur={() => setFocused(false)}
           onKeyDown={(e) => {
             if (e.key === 'Enter') inputRef.current?.blur()
           }}

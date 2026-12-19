@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react'
+import { useWorkoutStart } from './useWorkoutStart'
+import { useActiveWorkout, selectWorkout } from './useActiveWorkout'
+import { clearSessionDrafts } from './logDraft'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@evolu/react'
 import { ArrowRight, ClipboardList, Play, Trash2, User } from 'lucide-react'
@@ -45,17 +48,17 @@ import { muscleSplit7Days } from './weeklyStats'
  */
 export function TodayPage() {
   const navigate = useNavigate()
-  const { startWorkoutSession } = useBodyCacheMutations()
-  const active = useQuery(activeWorkoutSession)[0]
+  const start = useWorkoutStart()
+  const active = useActiveWorkout()
+  const open = useQuery(activeWorkoutSession)
   const finished = useQuery(finishedWorkoutSessions)
   const performed = useQuery(performedExercises)
   const weekSets = useQuery(finishedSessionSets)
   const profile = useQuery(userProfile)[0]
   const performanceIndex = useLastPerformanceIndex()
 
-  const handleStart = () => {
-    const started = startWorkoutSession()
-    if (started.ok) navigate('/workout')
+  const handleStart = async () => {
+    if (await start()) navigate('/workout')
   }
 
   // De-duplicate performed rows (one per completed set) into a recency-ordered
@@ -79,7 +82,7 @@ export function TodayPage() {
 
   return (
     <>
-      <div className="px-[22px] pb-[130px] pt-[14px]">
+      <div className="px-gutter pb-6 pt-3.5">
         <header className="mb-[26px] flex items-center justify-between">
           <Overline>{today}</Overline>
           <button
@@ -101,7 +104,28 @@ export function TodayPage() {
         </header>
 
         {/* Stale prompt (if any) renders in-flow here; the live pill is fixed. */}
-        {active && <ActiveSession session={active} />}
+        {open.length > 1 && (
+          <section aria-label="Open workouts" className="mb-5">
+            <Overline>Choose an open workout</Overline>
+            {open.map((row) => (
+              <button
+                type="button"
+                className="block min-h-touch w-full text-left text-sm text-soft"
+                key={row.id}
+                aria-pressed={row.id === active?.id}
+                onClick={() => {
+                  selectWorkout(row.id)
+                  navigate('/workout')
+                }}
+              >
+                {row.id === active?.id ? 'Current · ' : ''}
+                {row.startedAt ? new Date(row.startedAt).toLocaleString() : 'Unknown date'} ·{' '}
+                {row.status}
+              </button>
+            ))}
+          </section>
+        )}
+        {active && <ActiveSession key={active.id} session={active} />}
 
         <WeeklyMomentumCard />
 
@@ -254,7 +278,9 @@ function ActiveSession({ session }: { session: WorkoutSessionRow }) {
           confirmLabel="Discard"
           confirmVariant="destructive"
           onConfirm={() => {
-            discardWorkoutSession(session.id as WorkoutSessionId)
+            discardWorkoutSession(session.id as WorkoutSessionId, () =>
+              clearSessionDrafts(session.id),
+            )
             setConfirmDiscard(false)
           }}
           onClose={() => setConfirmDiscard(false)}

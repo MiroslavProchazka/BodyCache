@@ -40,7 +40,7 @@ export function App() {
           <Route path="/workout/add/:id" element={<ExerciseDetailPage />} />
           {/* Legacy path kept so in-flight links / history still resolve. */}
           <Route path="/workout/add-exercise" element={<Navigate to="/workout/add" replace />} />
-          <Route path="/workout/log/:exerciseId" element={<LogExercisePage />} />
+          <Route path="/workout/log/:exerciseId/:entryId?" element={<LogExercisePage />} />
           <Route path="/workout/finish" element={<FinishPage />} />
           <Route path="/history" element={<HistoryPage />} />
           <Route path="/history/:id" element={<SessionDetailPage />} />

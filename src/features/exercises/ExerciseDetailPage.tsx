@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@evolu/react'
 import { ChevronLeft, Plus } from 'lucide-react'
-import type { WorkoutSessionRow } from '@/evolu/rows'
 import { SessionChip } from '@/features/workouts/AddExercisePage'
-import { evolu } from '@/evolu/evolu'
-import { exerciseById, completedSetsForExercise, activeWorkoutSession } from '@/evolu/queries'
+import { useWorkoutStart } from '@/features/workouts/useWorkoutStart'
+import { useActiveWorkout } from '@/features/workouts/useActiveWorkout'
+import { exerciseById, completedSetsForExercise } from '@/evolu/queries'
 import { useBodyCacheMutations } from '@/evolu/mutations'
 import type { ExerciseId, ExercisePhotoId, ExerciseType } from '@/evolu/schema'
 import { CircleButton } from '@/shared/components/CircleButton'
@@ -48,12 +48,13 @@ export function ExerciseDetailPage() {
   const navigate = useNavigate()
   const location = useLocation()
   const { unit } = useUnits()
-  const { softDeleteExercise, startWorkoutSession } = useBodyCacheMutations()
+  const start = useWorkoutStart()
+  const { softDeleteExercise } = useBodyCacheMutations()
   const exercise = useQuery(exerciseById((id ?? '') as ExerciseId))[0]
   const history = toHistorySets(useQuery(completedSetsForExercise((id ?? '') as ExerciseId)))
   // Reached via /workout/add/:id — the in-workout selection mode (TWEAK T3).
   const selectionMode = location.pathname.startsWith('/workout/add/')
-  const activeSession = useQuery(activeWorkoutSession)[0] as WorkoutSessionRow | undefined
+  const activeSession = useActiveWorkout()
 
   // Progress | How to. Reset to Progress whenever a different exercise opens.
   const [tab, setTab] = useState<'progress' | 'howto'>('progress')
@@ -67,7 +68,7 @@ export function ExerciseDetailPage() {
         <button
           type="button"
           onClick={() => navigate('/library')}
-          className="mt-3 font-semibold text-[#8b90f7]"
+          className="mt-3 font-semibold text-accent"
         >
           Back to library
         </button>
@@ -114,17 +115,13 @@ export function ExerciseDetailPage() {
 
   /** Start (or continue) a workout and open the logger for this exercise. */
   const handleLogToday = async () => {
-    const active = await evolu.loadQuery(activeWorkoutSession)
-    if (!active[0]) {
-      const started = startWorkoutSession()
-      if (!started.ok) return
-    }
+    if (!(await start())) return
     navigate(`/workout/log/${exercise.id as ExerciseId}`)
   }
 
   return (
     <>
-      <div className="px-[22px] pb-[150px] pt-[14px]">
+      <div className="px-gutter pb-6 pt-3.5">
         <header className="mb-5 flex items-center justify-between gap-3">
           <CircleButton
             onClick={() => navigate(selectionMode ? '/workout/add' : '/library')}
@@ -222,7 +219,7 @@ export function ExerciseDetailPage() {
             {/* Progress tab — best/average, last performance, trend, history. */}
             <div className="mb-6 flex gap-3">
               <div className="flex-1 rounded-[14px] bg-inset p-[13px]">
-                <div className="mb-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[#8b90f7]">
+                <div className="mb-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-accent">
                   Best
                 </div>
                 <div className="font-display text-[19px] font-semibold tnum text-white">
@@ -320,7 +317,7 @@ export function ExerciseDetailPage() {
         <button
           type="button"
           onClick={handleDelete}
-          className="text-[13.5px] font-semibold text-[#fa757e] active:scale-[0.99]"
+          className="text-[13.5px] font-semibold text-danger active:scale-[0.99]"
         >
           Delete exercise
         </button>
@@ -360,7 +357,7 @@ function HowTo({ exercise }: { exercise: { name?: string | null; notes?: string 
       <ol className="flex flex-col gap-[14px]">
         {steps.map((text, i) => (
           <li key={i} className="flex items-start gap-3">
-            <span className="flex h-[26px] w-[26px] flex-none items-center justify-center rounded-full bg-neon/[0.16] font-display text-[13px] font-semibold text-[#8b90f7]">
+            <span className="flex h-[26px] w-[26px] flex-none items-center justify-center rounded-full bg-neon/[0.16] font-display text-[13px] font-semibold text-accent">
               {i + 1}
             </span>
             <span
