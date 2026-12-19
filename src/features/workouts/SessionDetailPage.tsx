@@ -1,7 +1,7 @@
-import { useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useMemo, useState } from 'react'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@evolu/react'
-import { ChevronLeft, Clock, Layers, RotateCcw } from 'lucide-react'
+import { ChevronLeft, RotateCcw } from 'lucide-react'
 import { sessionById, sessionSetsDetailed, finishedSessionSets } from '@/evolu/queries'
 import { useBodyCacheMutations } from '@/evolu/mutations'
 import type { WorkoutSessionRow, SessionDetailSetRow, FinishedSessionSetRow } from '@/evolu/rows'
@@ -9,23 +9,22 @@ import type { ExerciseId, WorkoutSessionId } from '@/evolu/schema'
 import { CircleButton } from '@/shared/components/CircleButton'
 import { ConfirmSheet } from '@/shared/components/ConfirmSheet'
 import { Divider } from '@/shared/components/Divider'
-import { HeroStat } from '@/shared/components/HeroStat'
+import { RecapHero } from './RecapHero'
+import { comparison, performanceHistory, type ExerciseResult } from './progress'
 import { Overline } from '@/shared/components/Overline'
-import { MetaChip, PrChip } from '@/shared/components/Chips'
+import { PrChip } from '@/shared/components/Chips'
 import { ActionPill, FloatingAction } from '@/shared/components/FloatingAction'
 import { useRepeatWorkout } from './useRepeatWorkout'
 import { formatRelativeDay } from '@/shared/utils/dates'
-import { finishedDurationSec, formatDurationSec } from '@/shared/utils/workoutStats'
-import { formatVolume, formatSetSummary } from '@/shared/utils/units'
-import { bestSet, workingSets } from '@/shared/utils/exerciseStats'
+import { formatSetSummary } from '@/shared/utils/units'
 import { useUnits } from '@/shared/units/UnitsContext'
 import { summarizeSession } from './sessionSummary'
 import { groupExerciseSets, type SessionExerciseGroup } from './historyStats'
-import { sessionPersonalRecords } from './sessionPrs'
 import { SetTypeTag } from './SetTypeTag'
 
 /** A finished workout's full recap: hero stats plus the per-exercise breakdown. */
 export function SessionDetailPage() {
+  const { search } = useLocation()
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const session = useQuery(sessionById((id ?? '') as WorkoutSessionId))[0] as
@@ -38,7 +37,7 @@ export function SessionDetailPage() {
         <p>Workout not found.</p>
         <button
           type="button"
-          onClick={() => navigate('/history')}
+          onClick={() => navigate('/history' + search)}
           className="mt-3 font-semibold text-accent"
         >
           Back to history
@@ -51,7 +50,7 @@ export function SessionDetailPage() {
 
 function SessionDetailInner({ session }: { session: WorkoutSessionRow }) {
   const navigate = useNavigate()
-  const { unit } = useUnits()
+  const { search } = useLocation()
   const { deleteWorkoutSession } = useBodyCacheMutations()
   const repeatWorkout = useRepeatWorkout()
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -62,19 +61,10 @@ function SessionDetailInner({ session }: { session: WorkoutSessionRow }) {
 
   const summary = summarizeSession(rows)
   const groups = groupExerciseSets(rows)
-  const durationSec = finishedDurationSec(session)
-  const duration = durationSec != null ? formatDurationSec(durationSec) : null
-
-  // Which exercises PR'd this session, and the single record set to badge in each.
-  const prs = sessionPersonalRecords(String(session.id as WorkoutSessionId), allSets)
-  const prExercises = new Set(prs.map((p) => p.exerciseId))
+  const results = useMemo(() => performanceHistory(allSets).get(session.id), [allSets, session.id])
   const prSetIds = new Set<string>()
-  for (const exerciseId of prExercises) {
-    const matching = groups.filter((g) => g.exerciseId === exerciseId)
-    if (matching.length) {
-      const top = bestSet(workingSets(matching.flatMap((g) => g.sets)), matching[0].type)
-      if (top) prSetIds.add(String(top.id))
-    }
+  for (const item of results?.values() ?? []) {
+    if (item.record && item.best) prSetIds.add(String(item.best.id))
   }
 
   const time = session.startedAt
@@ -97,39 +87,26 @@ function SessionDetailInner({ session }: { session: WorkoutSessionRow }) {
     <>
       <div className="px-gutter pb-6 pt-3.5">
         <header className="mb-[22px] flex items-center justify-between">
-          <CircleButton onClick={() => navigate('/history')} label="Back">
+          <CircleButton onClick={() => navigate('/history' + search)} label="Back">
             <ChevronLeft size={18} strokeWidth={1.75} />
           </CircleButton>
           <button
             type="button"
             onClick={() => navigate(`/history/${session.id as WorkoutSessionId}/edit`)}
-            className="text-[13px] font-semibold text-accent"
+            className="min-h-touch min-w-touch font-semibold text-accent"
           >
             Edit
           </button>
         </header>
 
         <Overline className="mb-[10px]">{stamp || '—'}</Overline>
-        <h1 className="mb-4 font-display text-[26px] font-bold tracking-[-0.02em] text-white">
+        <h1 className="mb-4 break-words font-display text-[26px] font-bold tracking-[-0.02em] text-white">
           {summary.name}
         </h1>
-        <HeroStat
-          value={formatVolume(summary.volumeKg, unit)}
-          unit={unit}
-          size={44}
-          chips={
-            <>
-              {duration && (
-                <MetaChip icon={<Clock size={13} strokeWidth={2} />}>{duration}</MetaChip>
-              )}
-              <MetaChip icon={<Layers size={13} strokeWidth={2} />}>
-                {summary.setCount} {summary.setCount === 1 ? 'set' : 'sets'}
-              </MetaChip>
-              {prs.length > 0 && (
-                <PrChip>{`${prs.length} PR${prs.length === 1 ? '' : 's'}`}</PrChip>
-              )}
-            </>
-          }
+        <RecapHero
+          session={session}
+          sets={allSets.filter((set) => set.sessionId === session.id)}
+          recordCount={prSetIds.size}
         />
 
         {groups.length > 0 ? (
@@ -138,6 +115,7 @@ function SessionDetailInner({ session }: { session: WorkoutSessionRow }) {
               key={group.workoutExerciseId}
               group={group}
               prSetIds={prSetIds}
+              result={group.exerciseId ? results?.get(group.exerciseId) : undefined}
               onOpen={() =>
                 group.exerciseId && navigate(`/library/${group.exerciseId as ExerciseId}`)
               }
@@ -156,7 +134,7 @@ function SessionDetailInner({ session }: { session: WorkoutSessionRow }) {
         <button
           type="button"
           onClick={handleDelete}
-          className="text-[13.5px] font-semibold text-danger active:scale-[0.99]"
+          className="min-h-touch font-semibold text-danger active:scale-[0.99]"
         >
           Delete workout
         </button>
@@ -180,7 +158,7 @@ function SessionDetailInner({ session }: { session: WorkoutSessionRow }) {
         onConfirm={() => {
           deleteWorkoutSession(session.id as WorkoutSessionId)
           setConfirmDelete(false)
-          navigate('/history', { replace: true })
+          navigate('/history' + search, { replace: true })
         }}
         onClose={() => setConfirmDelete(false)}
       />
@@ -195,13 +173,17 @@ function SessionDetailInner({ session }: { session: WorkoutSessionRow }) {
 function ExerciseBreakdown({
   group,
   prSetIds,
+  result,
   onOpen,
 }: {
   group: SessionExerciseGroup
+  result?: ExerciseResult
   prSetIds: Set<string>
   onOpen: () => void
 }) {
   const { unit } = useUnits()
+  const comparisonText =
+    result && group.sets.some((set) => set.id === result.best?.id) ? comparison(result, unit) : null
   return (
     <div>
       <Divider className="my-6" />
@@ -209,10 +191,11 @@ function ExerciseBreakdown({
         type="button"
         onClick={onOpen}
         disabled={!group.exerciseId}
-        className="mb-3 block text-left"
+        className="block min-h-touch text-left"
       >
         <Overline>{group.name}</Overline>
       </button>
+      {comparisonText && <p className="tnum mb-3 text-sm text-muted">{comparisonText}</p>}
       <div className="flex flex-col gap-3">
         {group.sets.map((s, i) => (
           <div key={s.id} className="flex items-center gap-[13px]">

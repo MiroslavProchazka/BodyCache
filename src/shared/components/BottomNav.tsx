@@ -1,10 +1,10 @@
 import { NavLink } from 'react-router-dom'
-import { Home, LayoutGrid, CalendarDays, ClipboardList, Settings } from 'lucide-react'
+import { Home, LayoutGrid, ChartNoAxesCombined, ClipboardList, Settings } from 'lucide-react'
 
 const tabs = [
   { to: '/', label: 'Today', Icon: Home },
   { to: '/plans', label: 'Plans', Icon: ClipboardList },
-  { to: '/history', label: 'History', Icon: CalendarDays },
+  { to: '/history', label: 'Progress', Icon: ChartNoAxesCombined },
   { to: '/library', label: 'Library', Icon: LayoutGrid },
   { to: '/settings', label: 'Settings', Icon: Settings },
 ] as const

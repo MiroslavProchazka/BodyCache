@@ -1,135 +1,101 @@
+import { useMemo } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery } from '@evolu/react'
-import { Check, Clock, Dumbbell } from 'lucide-react'
-import {
-  finishedWorkoutSessions,
-  completedSetsForSession,
-  finishedSessionSets,
-  sessionSetsForDistribution,
-} from '@/evolu/queries'
-import type { WorkoutSessionRow } from '@/evolu/rows'
+import { Check, Pencil } from 'lucide-react'
+import { finishedWorkoutSessions, finishedSessionSets } from '@/evolu/queries'
 import type { WorkoutSessionId } from '@/evolu/schema'
 import { Divider } from '@/shared/components/Divider'
-import { HeroStat } from '@/shared/components/HeroStat'
 import { SectionHeader } from '@/shared/components/SectionHeader'
 import { SplitBar } from '@/shared/components/SplitBar'
-import { MetaChip, PrChip } from '@/shared/components/Chips'
+import { PrChip } from '@/shared/components/Chips'
 import { ActionPill, FloatingAction } from '@/shared/components/FloatingAction'
-import { finishedDurationSec, formatDurationSec } from '@/shared/utils/workoutStats'
-import { formatVolume, formatWeight } from '@/shared/utils/units'
+import { formatSetSummary } from '@/shared/utils/units'
 import { useUnits } from '@/shared/units/UnitsContext'
-import { summarizeSession, exerciseBreakdown } from './sessionSummary'
 import { muscleSplit } from './weeklyStats'
-import { sessionPersonalRecords } from './sessionPrs'
+import { comparison, performanceHistory } from './progress'
+import { RecapHero } from './RecapHero'
 
-/** How many exercise rows to list before collapsing the rest into a summary row. */
-const MAX_ROWS = 5
-
-/** Confirmation + recap shown right after finishing a workout. */
+/** Recap the actual workout that was finished, even after backdating a session. */
 export function FinishPage() {
   const location = useLocation()
-  const finished = useQuery(finishedWorkoutSessions)
-  const stateId = (location.state as { sessionId?: WorkoutSessionId } | null)?.sessionId
-  const session = (stateId && finished.find((s) => String(s.id) === String(stateId))) || finished[0]
-
-  if (!session) return <Navigate to="/" replace />
-  return <FinishInner session={session as WorkoutSessionRow} />
-}
-
-function FinishInner({ session }: { session: WorkoutSessionRow }) {
   const navigate = useNavigate()
   const { unit } = useUnits()
-  const rows = useQuery(completedSetsForSession(session.id as WorkoutSessionId))
-  const detail = useQuery(sessionSetsForDistribution(session.id as WorkoutSessionId))
+  const finished = useQuery(finishedWorkoutSessions)
   const allSets = useQuery(finishedSessionSets)
+  const stateId = (location.state as { sessionId?: WorkoutSessionId } | null)?.sessionId
+  const session = stateId ? finished.find((s) => s.id === stateId) : finished[0]
+  const history = useMemo(() => performanceHistory(allSets), [allSets])
 
-  const summary = summarizeSession(rows)
-  const breakdown = exerciseBreakdown(detail)
-  const split = muscleSplit(detail)
-  const durationSec = finishedDurationSec(session)
-  const duration = durationSec != null ? formatDurationSec(durationSec) : null
-  const prs = sessionPersonalRecords(String(session.id as WorkoutSessionId), allSets)
-  const prExercises = new Set(prs.map((p) => p.exerciseId))
-
-  // Collapse a long list: show the first few, roll the rest into one summary row.
-  const truncated = breakdown.length > MAX_ROWS
-  const shown = truncated ? breakdown.slice(0, MAX_ROWS - 1) : breakdown
+  if (!session) return <Navigate to="/" replace />
+  const exercises = [...(history.get(session.id)?.values() ?? [])].sort(
+    (a, b) => (a.sets[0].exerciseOrder ?? 0) - (b.sets[0].exerciseOrder ?? 0),
+  )
+  const sets = exercises.flatMap((item) => item.sets)
+  const split = muscleSplit(sets)
+  const recordCount = exercises.filter((item) => item.record).length
 
   return (
     <>
       <div className="px-gutter py-6">
-        <div className="mb-[14px] text-[11px] font-semibold uppercase tracking-[0.09em] text-accent">
+        <h1 className="mb-5 flex items-center gap-2 text-xl font-bold tracking-tight">
+          <span className="rounded-full bg-success/15 p-2 text-success">
+            <Check size={18} aria-hidden="true" />
+          </span>
           Workout complete
-        </div>
-
-        <HeroStat
-          intro="You lifted"
-          value={formatVolume(summary.volumeKg, unit)}
-          unit={unit}
-          chips={
-            <>
-              <MetaChip icon={<Dumbbell size={13} strokeWidth={2} />}>
-                {summary.exerciseCount} {summary.exerciseCount === 1 ? 'exercise' : 'exercises'}
-              </MetaChip>
-              {duration && (
-                <MetaChip icon={<Clock size={13} strokeWidth={2} />}>{duration}</MetaChip>
-              )}
-              {prs.length > 0 && (
-                <PrChip>{`${prs.length} PR${prs.length === 1 ? '' : 's'}`}</PrChip>
-              )}
-            </>
-          }
-        />
-
+        </h1>
+        <RecapHero session={session} sets={sets} recordCount={recordCount} />
+        <button
+          type="button"
+          className="mt-3 flex min-h-touch items-center gap-2 text-control font-semibold text-accent"
+          onClick={() => navigate('/history/' + session.id + '/edit')}
+        >
+          <Pencil size={16} aria-hidden="true" />
+          Edit workout
+        </button>
+        {exercises.length > 0 && (
+          <>
+            <Divider className="mb-5 mt-2" />
+            <SectionHeader>Best working sets · {exercises.length}</SectionHeader>
+            <div className="flex flex-col gap-3">
+              {exercises.map((item) => (
+                <div key={item.id} className="rounded-control bg-surface p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <h2 className="min-w-0 break-words font-semibold">{item.name}</h2>
+                    {item.record && <PrChip>PR</PrChip>}
+                  </div>
+                  <div className="tnum mt-1 flex flex-wrap items-baseline gap-x-2">
+                    {item.best && (
+                      <strong className="text-lg">
+                        {formatSetSummary(item.best, item.type, unit)}
+                      </strong>
+                    )}
+                    <span className="text-sm text-muted">
+                      {item.sets.length} {item.sets.length === 1 ? 'set' : 'sets'}
+                    </span>
+                  </div>
+                  <p className="tnum mt-1 text-sm text-muted">{comparison(item, unit)}</p>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
         {split.length > 0 && (
           <>
             <Divider className="my-6" />
-            <SectionHeader>By muscle</SectionHeader>
-            <div className="flex flex-col gap-[10px]">
+            <SectionHeader>Volume by muscle</SectionHeader>
+            <div className="flex flex-col gap-3">
               {split.map((s) => (
                 <SplitBar key={s.key} label={s.label} percent={s.percent} strong={s.strong} />
               ))}
             </div>
           </>
         )}
-
-        {breakdown.length > 0 && (
-          <>
-            <Divider className="my-6" />
-            <SectionHeader>Exercises · {summary.exerciseCount}</SectionHeader>
-            <div className="flex flex-col gap-[16px]">
-              {shown.map((ex) => (
-                <div key={ex.exerciseId} className="flex items-center gap-[13px]">
-                  <span className="min-w-0 flex-1 truncate text-[14.5px] font-semibold text-white">
-                    {ex.name}
-                  </span>
-                  <span className="whitespace-nowrap text-[13px] font-semibold tnum text-muted">
-                    {ex.setCount} {ex.setCount === 1 ? 'set' : 'sets'}
-                    {ex.topWeightKg != null ? ` · ${formatWeight(ex.topWeightKg, unit)}` : ''}
-                  </span>
-                  {prExercises.has(ex.exerciseId) && <PrChip>PR</PrChip>}
-                </div>
-              ))}
-              {truncated && (
-                <div className="flex items-center gap-[13px]">
-                  <span className="flex-1 text-[14.5px] font-semibold text-muted">
-                    + {breakdown.length - (MAX_ROWS - 1)} more
-                  </span>
-                  <span className="whitespace-nowrap text-[13px] font-semibold tnum text-faint">
-                    {summary.setCount} sets total
-                  </span>
-                </div>
-              )}
-            </div>
-          </>
-        )}
       </div>
-
       <FloatingAction>
         <ActionPill
           label="Done"
-          icon={<Check size={19} strokeWidth={2} />}
-          onClick={() => navigate('/')}
+          icon={<Check size={19} />}
+          onClick={() => navigate('/', { replace: true })}
         />
       </FloatingAction>
     </>
