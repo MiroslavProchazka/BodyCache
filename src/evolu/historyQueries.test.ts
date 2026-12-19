@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { RowOf } from './rows'
 import type { ExerciseId, WorkoutSessionId } from './schema'
 import {
+  coachSets,
   completedSetsIndex,
   latestFinishedWorkout,
   progressExercises,
@@ -61,6 +62,12 @@ describe.skipIf(!isBuiltin('node:sqlite'))(
       }
     })
     afterAll(() => db?.close())
+    it('bounds actual coach history to 12 weeks, newest visit first', () => {
+      const rows = read(coachSets(date(2917), date(3001)))
+      expect(rows).toHaveLength(84 * 16)
+      expect(rows[0]).toMatchObject({ sessionId: '3000', position: 1 })
+      expect(rows[rows.length - 1].sessionId).toBe('2917')
+    })
     it('restricts each card to its last two nonempty visits without dropping sets', () => {
       expect(read(latestFinishedWorkout).map((row) => row.id)).toEqual(['3000'])
       expect(read(recentExercises)).toHaveLength(4)

@@ -730,3 +730,14 @@ export const planSetsForPlan = (planId: PlanId) =>
 export const allGyms = evolu.createQuery((db) =>
   db.selectFrom('gym').selectAll().where('isDeleted', 'is', null).orderBy('name').orderBy('id'),
 )
+
+/** Actual visits only. The Progress record baseline would look like a training day. */
+export const coachSets = (start: string, end: string) =>
+  evolu.createQuery((db) =>
+    scope(db, { start, end })
+      .select(['exerciseSet.orderIndex as position', 'exerciseSet.rpe as rpe'])
+      .orderBy('workoutSession.startedAt', 'desc')
+      .orderBy('workoutSession.id', 'desc')
+      .orderBy('workoutExercise.orderIndex')
+      .orderBy('exerciseSet.orderIndex'),
+  )
