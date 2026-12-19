@@ -38,13 +38,13 @@ const tx = async <T>(
   return new Promise<T>((resolve, reject) => {
     const t = db.transaction(STORE, mode)
     const req = run(t.objectStore(STORE))
-    req.onsuccess = () => resolve(req.result)
-    req.onerror = () => reject(req.error)
+    t.oncomplete = () => resolve(req.result)
+    t.onabort = () => reject(t.error ?? new Error('Photo transaction aborted.'))
   })
 }
 
 const randomKey = (): string =>
-  (crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`)
+  crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
 
 /** A stored photo reference + its generated thumbnail reference. */
 export interface StoredPhoto {
@@ -62,15 +62,17 @@ export const storePhoto = async (file: Blob): Promise<StoredPhoto> => {
   const key = randomKey()
   const thumbKey = `${key}-thumb`
   const thumbnail = await makeThumbnail(file)
-  await tx('readwrite', (s) => s.put(file, key))
-  await tx('readwrite', (s) => s.put(thumbnail, thumbKey))
+  await writePhotoBatch(
+    new Map([
+      [REF_PREFIX + key, file],
+      [REF_PREFIX + thumbKey, thumbnail],
+    ]),
+  )
   return { ref: `${REF_PREFIX}${key}`, thumbnailRef: `${REF_PREFIX}${thumbKey}` }
 }
 
 /** Resolve a stored reference (`idb://…`) to an object URL, or null. */
-export const resolvePhotoUrl = async (
-  ref: string | null | undefined,
-): Promise<string | null> => {
+export const resolvePhotoUrl = async (ref: string | null | undefined): Promise<string | null> => {
   // Only `idb://` references are resolvable; anything else is treated as
   // "no image" rather than handed straight to <img src>.
   if (!ref || !ref.startsWith(REF_PREFIX)) return null
@@ -80,13 +82,9 @@ export const resolvePhotoUrl = async (
 }
 
 /** Read the raw `Blob` for a stored reference (`idb://…`), or null. */
-export const readPhotoBlob = async (
-  ref: string | null | undefined,
-): Promise<Blob | null> => {
+export const readPhotoBlob = async (ref: string | null | undefined): Promise<Blob | null> => {
   if (!ref || !ref.startsWith(REF_PREFIX)) return null
-  const blob = await tx<Blob | undefined>('readonly', (s) =>
-    s.get(ref.slice(REF_PREFIX.length)),
-  )
+  const blob = await tx<Blob | undefined>('readonly', (s) => s.get(ref.slice(REF_PREFIX.length)))
   return blob ?? null
 }
 
@@ -99,11 +97,39 @@ export const writePhotoBlob = async (ref: string, blob: Blob): Promise<void> => 
   await tx('readwrite', (s) => s.put(blob, ref.slice(REF_PREFIX.length)))
 }
 
+/**
+ * Commit all missing photos together. Keys are immutable in BodyCache.
+ * A merge must never replace a file already referenced by local records.
+ */
+export const writePhotoBatch = async (photos: ReadonlyMap<string, Blob>): Promise<void> => {
+  if (!photos.size) return
+  const db = await openDb()
+  return new Promise<void>((resolve, reject) => {
+    const transaction = db.transaction(STORE, 'readwrite')
+    transaction.oncomplete = () => resolve()
+    transaction.onabort = () => reject(transaction.error ?? new Error('Photo transaction aborted.'))
+    const store = transaction.objectStore(STORE)
+    try {
+      for (const [ref, blob] of photos) {
+        const key = ref.slice(REF_PREFIX.length)
+        if (!ref.startsWith(REF_PREFIX) || !key) throw new Error('Invalid photo reference.')
+        const existing = store.getKey(key)
+        existing.onsuccess = () => {
+          if (existing.result === undefined) store.add(blob, key)
+        }
+      }
+    } catch (error) {
+      transaction.abort()
+      reject(error)
+    }
+  })
+}
+
 /** Encode a `Blob` as a base64 string (no data-URL prefix). */
 export const blobToBase64 = (blob: Blob): Promise<string> =>
   new Promise((resolve, reject) => {
     const reader = new FileReader()
-    reader.onloadend = () => {
+    reader.onload = () => {
       const result = reader.result as string
       // Strip the `data:<mime>;base64,` prefix, keeping only the payload.
       resolve(result.slice(result.indexOf(',') + 1))
@@ -121,9 +147,7 @@ export const base64ToBlob = (base64: string, mime: string): Blob => {
 }
 
 /** Delete a stored image and its thumbnail by their references. */
-export const deletePhoto = async (
-  ...refs: (string | null | undefined)[]
-): Promise<void> => {
+export const deletePhoto = async (...refs: (string | null | undefined)[]): Promise<void> => {
   for (const ref of refs) {
     if (!ref || !ref.startsWith(REF_PREFIX)) continue
     await tx('readwrite', (s) => s.delete(ref.slice(REF_PREFIX.length)))

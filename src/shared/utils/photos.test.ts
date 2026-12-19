@@ -7,6 +7,7 @@ import {
   resolvePhotoUrl,
   readPhotoBlob,
   writePhotoBlob,
+  writePhotoBatch,
   deletePhoto,
   blobToBase64,
   base64ToBlob,
@@ -55,6 +56,31 @@ describe('writePhotoBlob', () => {
   it('ignores references without the idb:// prefix', async () => {
     await writePhotoBlob('file://nope', bytes('x'))
     expect(await readPhotoBlob('file://nope')).toBeNull()
+  })
+})
+
+describe('writePhotoBatch', () => {
+  it('does not overwrite existing bytes on repeated imports', async () => {
+    await writePhotoBlob('idb://keep', bytes('local'))
+    await writePhotoBatch(
+      new Map([
+        ['idb://keep', bytes('incoming')],
+        ['idb://fresh', bytes('original')],
+      ]),
+    )
+    expect(await (await readPhotoBlob('idb://keep'))?.text()).toBe('local')
+    expect(await (await readPhotoBlob('idb://fresh'))?.text()).toBe('original')
+  })
+  it('aborts the complete batch when a reference fails', async () => {
+    await expect(
+      writePhotoBatch(
+        new Map([
+          ['idb://rollback', bytes('local')],
+          ['file://no', bytes('invalid')],
+        ]),
+      ),
+    ).rejects.toThrow()
+    expect(await readPhotoBlob('idb://rollback')).toBeNull()
   })
 })
 

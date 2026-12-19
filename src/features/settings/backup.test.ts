@@ -31,10 +31,9 @@ describe('buildBackupFile', () => {
   })
 
   it('round-trips through JSON back into a valid backup', () => {
-    const file = buildBackupFile(
-      { ...emptyTables, exercise: [{ id: 'e1', name: 'Squat' }] },
-      [{ ref: 'idb://a', mime: 'image/jpeg', base64: 'AAAA' }],
-    )
+    const file = buildBackupFile({ ...emptyTables, exercise: [{ id: 'e1', name: 'Squat' }] }, [
+      { ref: 'idb://a', mime: 'image/jpeg', base64: 'AAAA' },
+    ])
     const result = parseBackupFile(JSON.stringify(file))
     expect(result.ok).toBe(true)
     if (result.ok) {
@@ -54,13 +53,19 @@ describe('parseBackupFile', () => {
     expect(result.ok).toBe(false)
   })
 
+  it.each([0, -1, 1.5, '1', null])('rejects invalid version %s', (version) => {
+    expect(
+      parseBackupFile(JSON.stringify({ ...buildBackupFile(emptyTables, []), version })).ok,
+    ).toBe(false)
+  })
+
   it('rejects backups from a newer version', () => {
     const file = { ...buildBackupFile(emptyTables, []), version: BACKUP_VERSION + 1 }
     expect(parseBackupFile(JSON.stringify(file)).ok).toBe(false)
   })
 
   it('rejects when a table is missing', () => {
-    const broken = { ...buildBackupFile(emptyTables, []) } as Record<string, unknown>
+    const broken = { ...buildBackupFile({ ...emptyTables }, []) } as Record<string, unknown>
     delete (broken.tables as Record<string, unknown>).exerciseSet
     expect(parseBackupFile(JSON.stringify(broken)).ok).toBe(false)
   })
@@ -108,7 +113,13 @@ describe('parseBackupFile', () => {
       plan: [],
       planExercise: [],
     }
-    const v2 = { format: BACKUP_FORMAT, version: 2, exportedAt: '2026-06-11T00:00:00.000Z', tables, photos: [] }
+    const v2 = {
+      format: BACKUP_FORMAT,
+      version: 2,
+      exportedAt: '2026-06-11T00:00:00.000Z',
+      tables,
+      photos: [],
+    }
     const result = parseBackupFile(JSON.stringify(v2))
     expect(result.ok).toBe(false)
     if (!result.ok) expect(result.error).toMatch(/planSet/)
@@ -138,6 +149,16 @@ describe('csvEscape', () => {
     expect(csvEscape(80)).toBe('80')
   })
 
+  it.each(['=SUM(A1)', '+5', '@SUM(A1)', '-1', '  =1', '\t=1', '\r=2'])(
+    'escapes spreadsheet formula %s',
+    (value) => {
+      expect(csvEscape(value).replace(/^"/, '')).toBe(
+        "'" + value + (value.startsWith('\r') ? '"' : ''),
+      )
+      expect(csvEscape(-1)).toBe('-1')
+    },
+  )
+
   it('renders null/undefined as empty', () => {
     expect(csvEscape(null)).toBe('')
     expect(csvEscape(undefined)).toBe('')
@@ -157,9 +178,24 @@ describe('toHistoryCsv', () => {
       { id: 'ex2', name: 'Plank', type: 'timed', bodyPart: 'core' },
     ],
     sessions: [
-      { id: 's1', date: '2026-06-10T09:00:00.000Z', startedAt: '2026-06-10T09:00:00.000Z', status: 'finished' },
-      { id: 's2', date: '2026-06-11T09:00:00.000Z', startedAt: '2026-06-11T09:00:00.000Z', status: 'finished' },
-      { id: 's3', date: '2026-06-12T09:00:00.000Z', startedAt: '2026-06-12T09:00:00.000Z', status: 'active' },
+      {
+        id: 's1',
+        date: '2026-06-10T09:00:00.000Z',
+        startedAt: '2026-06-10T09:00:00.000Z',
+        status: 'finished',
+      },
+      {
+        id: 's2',
+        date: '2026-06-11T09:00:00.000Z',
+        startedAt: '2026-06-11T09:00:00.000Z',
+        status: 'finished',
+      },
+      {
+        id: 's3',
+        date: '2026-06-12T09:00:00.000Z',
+        startedAt: '2026-06-12T09:00:00.000Z',
+        status: 'active',
+      },
     ],
     workoutExercises: [
       { id: 'we1', workoutSessionId: 's1', exerciseId: 'ex1', orderIndex: 0 },
@@ -175,6 +211,15 @@ describe('toHistoryCsv', () => {
       base({ workoutExerciseId: 'we3', orderIndex: 0, completedAt: 'x', weightKg: 90, reps: 8 }),
     ],
   }
+
+  it('groups workouts after local midnight with the same day as history', () => {
+    const date = new Date(2026, 2, 29, 0, 10).toISOString()
+    const lines = toHistoryCsv({
+      ...source,
+      sessions: [{ ...source.sessions[0], date, startedAt: date }],
+    }).split('\r\n')
+    expect(lines[1]).toMatch(/^2026-03-29,/)
+  })
 
   it('emits a header plus one row per completed finished-session set', () => {
     const lines = toHistoryCsv(source).split('\r\n')
@@ -197,9 +242,7 @@ describe('toHistoryCsv', () => {
 })
 
 /** Build a CSV set row with sensible nulls, overriding only what a test needs. */
-function base(
-  over: Partial<CsvSource['sets'][number]>,
-): CsvSource['sets'][number] {
+function base(over: Partial<CsvSource['sets'][number]>): CsvSource['sets'][number] {
   return {
     workoutExerciseId: '',
     orderIndex: 0,

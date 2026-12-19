@@ -1,12 +1,7 @@
-/**
- * Backup / restore / CSV — pure (DOM-free) helpers.
- *
- * BodyCache is local-only with no cloud sync, so a manual backup is the user's
- * safety net for their "workout memory". A backup is a single JSON file holding
- * every live row from every table plus the photo binaries (base64), so it can
- * be restored losslessly onto a fresh device. The Evolu/IndexedDB/file plumbing
- * lives in `useDataTransfer`; everything here is pure and unit-tested.
- */
+import { dayKey } from '@/shared/utils/dates'
+
+/** In-memory JSON limit shared by the reader and writer. */
+export const MAX_BACKUP_BYTES = 128 * 1024 * 1024
 
 export const BACKUP_FORMAT = 'bodycache-backup' as const
 // v2 adds the plan/planExercise/planSet tables. v1 files (without them) still
@@ -64,7 +59,7 @@ const OPTIONAL_TABLE_NAMES = [
   'planSet',
 ] as const satisfies readonly (keyof BackupTables)[]
 
-const TABLE_NAMES = [
+export const TABLE_NAMES = [
   ...REQUIRED_TABLE_NAMES,
   ...OPTIONAL_TABLE_NAMES,
 ] as const satisfies readonly (keyof BackupTables)[]
@@ -106,7 +101,10 @@ export const parseBackupFile = (text: string): ParseResult => {
   if (obj.format !== BACKUP_FORMAT) {
     return { ok: false, error: "This doesn't look like a BodyCache backup." }
   }
-  if (typeof obj.version !== 'number' || obj.version > BACKUP_VERSION) {
+  if (typeof obj.version !== 'number' || !Number.isInteger(obj.version) || obj.version < 1) {
+    return { ok: false, error: 'Unsupported backup version.' }
+  }
+  if (obj.version > BACKUP_VERSION) {
     return { ok: false, error: 'This backup was made by a newer version.' }
   }
 
@@ -141,6 +139,24 @@ export const parseBackupFile = (text: string): ParseResult => {
     TABLE_NAMES.map((name) => [name, Array.isArray(tables[name]) ? tables[name] : []]),
   ) as unknown as BackupTables
 
+  for (const table of TABLE_NAMES) {
+    if (
+      normalizedTables[table].some((row) => !row || typeof row !== 'object' || Array.isArray(row))
+    ) {
+      return { ok: false, error: 'Invalid row in ' + table + '.' }
+    }
+  }
+  if (
+    obj.photos.some(
+      (photo) =>
+        !photo ||
+        typeof photo.ref !== 'string' ||
+        typeof photo.mime !== 'string' ||
+        typeof photo.base64 !== 'string',
+    )
+  ) {
+    return { ok: false, error: 'Invalid photo data.' }
+  }
   return {
     ok: true,
     value: { ...(parsed as BackupFile), tables: normalizedTables },
@@ -215,7 +231,11 @@ const CSV_HEADER = [
 /** Quote a CSV field when it contains a comma, quote, or newline. */
 export const csvEscape = (value: string | number | null | undefined): string => {
   if (value == null) return ''
-  const str = String(value)
+  // Spreadsheets evaluate formulas even in quoted fields. Keep numbers numeric.
+  const str =
+    typeof value === 'string' && /^(?:\s*[=+@＝＋－＠-]|[\t\r\n])/.test(value)
+      ? "'" + value
+      : String(value)
   return /[",\n\r]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str
 }
 
@@ -251,8 +271,7 @@ export const toHistoryCsv = (source: CsvSource): string => {
     })
   }
 
-  const time = (s: CsvSession) =>
-    s.startedAt ? new Date(s.startedAt).getTime() : 0
+  const time = (s: CsvSession) => (s.startedAt ? new Date(s.startedAt).getTime() : 0)
   rows.sort(
     (a, b) =>
       time(b.session) - time(a.session) ||
@@ -263,7 +282,7 @@ export const toHistoryCsv = (source: CsvSource): string => {
   const lines = rows.map((r) => {
     const day = r.session.date ?? r.session.startedAt ?? ''
     return [
-      day ? day.slice(0, 10) : '',
+      day ? dayKey(day) : '',
       r.exercise?.name ?? '',
       r.exercise?.type ?? '',
       r.exercise?.bodyPart ?? '',
