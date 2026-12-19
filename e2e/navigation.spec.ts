@@ -16,8 +16,9 @@ for (const [width, height] of [
     await page.getByPlaceholder('e.g. Chest Press Machine').fill('Leg Press')
     await button('Legs').click()
     await button('Save exercise').click()
-    await button('Start rest timer').click()
-    await button(/^Save \d+ sets?$/).click()
+    await button('Complete set 1').click()
+    await expect(button('Skip rest')).toBeVisible()
+    await button('Back to workout').click()
     await button('Pause').click()
     await expect(button('Resume')).toBeVisible()
     await button('Back to home').click()
@@ -28,6 +29,8 @@ for (const [width, height] of [
       ['Library', 'New exercise'],
     ]) {
       await nav.getByRole('link', { name: tab }).click()
+      // Wait until the lazy route has supplied its own footer action.
+      await expect(button(action)).toBeVisible()
       const targets = [button('Skip rest'), button(action), button(/Workout paused.*Resume/), nav]
       let previousBottom = 0
       for (const target of targets) {
@@ -44,7 +47,7 @@ for (const [width, height] of [
     await button('Skip rest').click()
     await button('New exercise').click()
     await expect(page).toHaveURL(/\/library\/new$/)
-    await button('Back').click()
+    await button('Back to library').click()
     await nav.getByRole('link', { name: 'Plans' }).click()
     await button('New plan').click()
     await expect(page.getByRole('heading', { name: 'Edit plan' })).toBeVisible()
@@ -63,3 +66,19 @@ for (const [width, height] of [
     )
   })
 }
+
+test('a saved plan can be found, archived and restored', async ({ page }) => {
+  const button = (name: string | RegExp) => page.getByRole('button', { name, exact: true })
+  await page.getByRole('link', { name: 'Plans' }).click()
+  await button('New plan').click()
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Leg day')
+  await button('Done').click()
+  await expect(page.getByRole('heading', { name: 'Leg day' })).toBeVisible()
+  await button('Archive plan').click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Archive plan' }).click()
+  await button(/Archived · 1/).click()
+  await button('Restore plan').click()
+  await button(/Active · 1/).click()
+  await page.getByRole('searchbox', { name: 'Search plans' }).fill('leg')
+  await expect(page.getByText('Leg day')).toBeVisible()
+})

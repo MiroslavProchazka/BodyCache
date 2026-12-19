@@ -25,10 +25,14 @@ test.describe('Settings', () => {
     expect(download.suggestedFilename()).toMatch(/^bodycache-backup-.*\.json$/)
   })
 
-  test('the profile created at onboarding is shown and editable', async ({ page }) => {
+  test('a profile can be created later and edited', async ({ page }) => {
     await page.goto('/settings')
 
-    // The fixture onboarded as "Tester"; the profile card heads Settings.
+    await page.getByRole('button', { name: /Create profile/ }).click()
+    await page.getByPlaceholder('What should we call you?').fill('Tester')
+    await page.getByRole('button', { name: 'Other', exact: true }).click()
+    await expect(page.getByLabel('Age', { exact: true })).toHaveValue('')
+    await page.getByRole('button', { name: 'Save profile' }).click()
     await expect(page.getByText('Tester')).toBeVisible()
     await page.getByText('Tester').click()
     await expect(page).toHaveURL(/\/settings\/profile$/)
@@ -40,4 +44,10 @@ test.describe('Settings', () => {
     await expect(page).toHaveURL(/\/settings$/)
     await expect(page.getByText('Renamed')).toBeVisible()
   })
+})
+
+test('restore is reachable on the first visit without a profile', async ({ page }) => {
+  await page.getByRole('button', { name: /Restore data/ }).click()
+  await expect(page.getByRole('button', { name: 'Restore from backup' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /Create profile/ })).toBeVisible()
 })

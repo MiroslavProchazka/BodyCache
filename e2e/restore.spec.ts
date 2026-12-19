@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import type { Page } from '@playwright/test'
-import { test, expect, completeOnboarding } from './fixtures'
+import { test, expect, openToday } from './fixtures'
 
 const id = (n: number) => String(n).padStart(21, 'A') + 'A'
 const date = '2026-01-01T22:30:00.000Z'
@@ -84,12 +84,13 @@ test('round trip a workout and duplicate plan blocks through clean local databas
     .click()
   await expect(page.getByRole('textbox', { name: 'Weight (kg)' })).toHaveValue('40')
   await button('Increase Reps').click()
-  await page.getByRole('checkbox', { name: 'Set 1 completed' }).check()
   await button('History').click()
   await button('Close history').click()
   await page.reload()
   await expect(page.getByRole('textbox', { name: 'Reps' })).toHaveValue('7')
-  await button('Save 1 set').click()
+  await button('Complete set 1').click()
+  await expect(button('Undo')).toBeVisible()
+  await button('Back to workout').click()
   await expect(page.getByRole('button', { name: /Press demo No sets yet/ })).toHaveCount(1)
   await expect(page.getByRole('button', { name: /Press demo.*40 kg × 7/ })).toBeVisible()
   await button('Finish').click()
@@ -100,7 +101,7 @@ test('round trip a workout and duplicate plan blocks through clean local databas
   const other = await browser.newContext({ baseURL })
   try {
     const fresh = await other.newPage()
-    await completeOnboarding(fresh)
+    await openToday(fresh)
     await restore(fresh, original, 14)
     const tables = JSON.parse(original.toString()).tables
     const copy = JSON.parse((await backup(fresh)).toString()).tables
@@ -108,7 +109,7 @@ test('round trip a workout and duplicate plan blocks through clean local databas
       expect(copy[table]).toHaveLength(tables[table].length)
       expect(copy[table]).toEqual(expect.arrayContaining(tables[table]))
     }
-    await fresh.getByRole('link', { name: 'History' }).click()
+    await fresh.getByRole('link', { name: 'Progress' }).click()
     await expect(fresh.getByRole('button', { name: /10m.*100 kg/ })).toBeVisible()
     await expect(fresh.getByRole('button', { name: /280 kg/ })).toBeVisible()
   } finally {

@@ -20,3 +20,18 @@ test('create an exercise and find it in the library', async ({ page }) => {
   await page.getByRole('button', { name: 'Back' }).click()
   await expect(page.getByText('Bench Press')).toBeVisible()
 })
+
+test('one catalog result becomes one saved exercise, available for logging', async ({ page }) => {
+  await page.route('https://raw.githubusercontent.com/**', (route) => route.abort())
+  const name = 'Archer Push Up'
+  await page.getByRole('button', { name: 'Start workout' }).click()
+  await page.getByRole('button', { name: 'Add exercise', exact: true }).click()
+  await page.getByRole('searchbox', { name: 'Search exercises' }).fill(name)
+  await page.getByRole('button', { name: 'Add ' + name, exact: true }).click()
+  await expect(page.getByRole('heading', { name })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Complete set 1' })).toBeVisible()
+  await page.goto('/library')
+  await page.getByRole('searchbox', { name: 'Search exercises' }).fill(name)
+  await expect(page.getByText(name, { exact: true })).toHaveCount(1)
+  await expect(page.getByRole('button', { name: 'Add ' + name, exact: true })).toHaveCount(0)
+})

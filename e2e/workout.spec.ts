@@ -19,9 +19,24 @@ test('log a workout from an on-the-fly exercise', async ({ page }) => {
   await page.getByRole('button', { name: 'Legs', exact: true }).click()
   await page.getByRole('button', { name: 'Save exercise' }).click()
 
-  // Logger seeds one set from defaults (reps > 0), so it can save immediately.
+  // Start without a profile, resume an unsaved draft, then undo one saved set.
   await expect(page).toHaveURL(/\/workout\/log\//)
-  await page.getByRole('button', { name: /^Save \d+ sets?$/ }).click()
+  const button = (name: string | RegExp) => page.getByRole('button', { name, exact: true })
+  await page.getByLabel('Weight (kg)', { exact: true }).fill('72,5')
+  await button('Back to workout').click()
+  await expect(button(/Resume draft.*Leg Press/)).toBeVisible()
+  await page.reload()
+  await button(/Resume draft.*Leg Press/).click()
+  await expect(page.getByLabel('Weight (kg)', { exact: true })).toHaveValue('72.5')
+  await button('Complete set 1').click()
+  await expect(button('Complete set 2')).toBeVisible()
+  await button('Undo').click()
+  await expect(button('Complete set 1')).toBeVisible()
+  await expect(button('Skip rest')).toHaveCount(0)
+  await expect(page.getByLabel('Weight (kg)', { exact: true })).toHaveValue('72.5')
+  await button('Complete set 1').click()
+  await expect(button('Complete set 2')).toBeVisible()
+  await button('Back to workout').click()
   await expect(page).toHaveURL(/\/workout$/)
 
   // Finish and confirm the recap.
@@ -32,6 +47,10 @@ test('log a workout from an on-the-fly exercise', async ({ page }) => {
   // Home now surfaces the exercise in the "Recent exercises" rail.
   await expect(page).toHaveURL(/\/$/)
   await expect(page.getByText('Leg Press')).toBeVisible()
+  await button('Repeat workout').click()
+  await button(/^Leg Press/).click()
+  await expect(page.getByLabel('Weight (kg)', { exact: true })).toHaveValue('72.5')
+  await expect(button('Complete set 1')).toBeVisible()
 })
 
 test('an empty workout can be discarded', async ({ page }) => {
