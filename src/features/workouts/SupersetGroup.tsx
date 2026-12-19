@@ -32,7 +32,7 @@ export function SupersetGroup({
           <button
             type="button"
             onClick={onUngroup}
-            className="flex items-center gap-[4px] text-[12px] font-semibold text-muted active:scale-[0.97]"
+            className="flex min-h-touch items-center gap-[4px] text-[12px] font-semibold text-muted active:scale-[0.97]"
           >
             <Unlink size={12} strokeWidth={2} />
             Ungroup
@@ -54,8 +54,7 @@ export function LinkNextButton({ onClick }: { onClick: () => void }) {
     <button
       type="button"
       onClick={onClick}
-      className="mt-3 flex w-full items-center justify-center gap-[6px] rounded-[12px] border border-dashed py-[9px] text-[12.5px] font-semibold active:scale-[0.99]"
-      style={{ borderColor: 'rgba(73,79,223,.45)', color: '#7c82f5' }}
+      className="mt-3 flex min-h-touch w-full border-accent/40 text-accent items-center justify-center gap-[6px] rounded-[12px] border border-dashed py-[9px] text-[12.5px] font-semibold active:scale-[0.99]"
     >
       <Link2 size={14} strokeWidth={2} />
       Superset with next

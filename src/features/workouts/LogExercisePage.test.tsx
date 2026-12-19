@@ -3,10 +3,12 @@ import { Storage } from 'happy-dom'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LogExercisePage } from './LogExercisePage'
-import { clearSessionDrafts, draftKey } from './logDraft'
+import { clearSessionDrafts, draftKey, sessionDrafts, storeDraft } from './logDraft'
 
 const navigate = vi.fn()
-const toast = vi.fn()
+const rest = { start: vi.fn(), skip: vi.fn(), defaultSec: 90 }
+let unit = 'kg'
+let type = 'strength'
 const mutations = {
   addExerciseToWorkout: vi.fn(),
   addSet: vi.fn(),
@@ -46,16 +48,16 @@ vi.mock('./useActiveWorkout', () => ({
   useActiveWorkout: () => ({ id: 'session', startedAt: '2026-03-01T10:00:00Z' }),
 }))
 vi.mock('@/evolu/queries', () => ({
-  exerciseById: () => [{ type: 'strength', name: 'Press' }],
+  exerciseById: () => [{ type, name: 'Press' }],
   sessionExercises: () => entries,
   setsForWorkoutExercise: (id: string) => sets[id] ?? [],
   completedSetsForExercise: () => history,
 }))
 vi.mock('@/evolu/mutations', () => ({ useBodyCacheMutations: () => mutations }))
 vi.mock('@evolu/react', () => ({ useQuery: (rows: unknown) => rows }))
-vi.mock('@/shared/units/UnitsContext', () => ({ useUnits: () => ({ unit: 'kg' }) }))
-vi.mock('@/shared/components/Toast', () => ({ useToast: () => ({ showToast: toast }) }))
-vi.mock('@/shared/rest/RestTimerContext', () => ({ useRestTimer: () => ({}) }))
+vi.mock('@/shared/units/UnitsContext', () => ({ useUnits: () => ({ unit }) }))
+vi.mock('@/evolu/evolu', () => ({ evolu: { loadQuery: async (rows: unknown) => rows } }))
+vi.mock('@/shared/rest/RestTimerContext', () => ({ useRestTimer: () => rest }))
 
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }))
 const weights = () =>
@@ -65,11 +67,13 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.stubGlobal('localStorage', new Storage())
   history = []
+  unit = 'kg'
+  type = 'strength'
   params.entryId = 'second'
   entries = [block('first', 0), block('second', 1)]
   sets = { first: [set('unrelated', 10)], second: [set('a', 20), set('b', 30), set('c', 40)] }
   mutations.addExerciseToWorkout.mockReturnValue({ ok: true, value: { id: 'new' } })
-  mutations.addSet.mockReturnValue({ ok: true })
+  mutations.addSet.mockReturnValue({ ok: true, value: { id: 'inserted' } })
   mutations.updateSet.mockReturnValue({ ok: true })
   mutations.removeSet.mockReturnValue({ ok: true })
 })
@@ -78,31 +82,57 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it('links only valid local drafts from the selected workout, ignoring corrupt data and unsafe IDs', () => {
+  const ex = 'A'.repeat(22)
+  const entry = 'B'.repeat(21) + 'A'
+  const values = [{ fields: { reps: 8 }, setType: null, rpe: null }]
+  storeDraft(draftKey('session', ex, entry), values, '[]')
+  storeDraft(draftKey('session', ex), values, '[]')
+  storeDraft(draftKey('other', ex), values, '[]')
+  storeDraft(draftKey('session', '../../x'), values, '[]')
+  storeDraft(draftKey('session', ex, '../'), values, '[]')
+  window.localStorage.setItem(draftKey('session', entry), '{')
+  window.localStorage.setItem(draftKey('session', entry).slice(0, -1), '{}')
+  const links = sessionDrafts('session')
+  expect(links).toHaveLength(2)
+  expect(links).toContainEqual({ exerciseId: ex, entryId: entry })
+  expect(links).toContainEqual({ exerciseId: ex, entryId: null })
+})
+
 describe('workout logger', () => {
-  it('updates just the second set of the selected block without touching timestamps and waits for acknowledgement', () => {
+  it('updates just the second set of the selected block without touching timestamps and waits for acknowledgement', async () => {
     render(<LogExercisePage />)
-    expect(weights()).toEqual(['20', '30', '40'])
+    expect(weights()).toEqual(['40'])
     expect(screen.queryByText('PR')).toBeNull()
-    fireEvent.click(screen.getAllByLabelText('Increase Weight')[1])
-    click('Save 3 sets')
+    click('Edit set 2')
+    click('Increase Weight')
+    click('Save changes')
     click('Saving…')
     expect(mutations.updateSet).toHaveBeenCalledTimes(1)
     expect(mutations.updateSet).toHaveBeenCalledWith('b', { weightKg: 32.5 }, expect.any(Function))
     expect(mutations.addSet).not.toHaveBeenCalled()
     expect(mutations.removeSet).not.toHaveBeenCalled()
     expect(navigate).not.toHaveBeenCalled()
-    expect(toast).not.toHaveBeenCalled()
-    act(() => mutations.updateSet.mock.calls[0][2]())
-    expect(navigate).toHaveBeenCalledWith('/workout')
+    expect(rest.start).not.toHaveBeenCalled()
+    sets.second = [sets.second[0], set('b', 32.5), sets.second[2]]
+    await act(async () => mutations.updateSet.mock.calls[0][2]())
+    expect(navigate).not.toHaveBeenCalled()
+    expect(rest.start).not.toHaveBeenCalled()
+    click('Undo')
+    expect(mutations.updateSet).toHaveBeenLastCalledWith(
+      'b',
+      { weightKg: 30 },
+      expect.any(Function),
+    )
     expect(window.localStorage.length).toBe(0)
   })
 
   it('restores typed draft after history and reload, isolated by session and block', () => {
     const page = render(<LogExercisePage />)
+    click('Edit set 1')
     fireEvent.change(screen.getAllByLabelText('Weight (kg)')[0], { target: { value: '22,5' } })
-    click('Add set')
     click('History')
-    click('Back')
+    click('Close history')
     expect(navigate).not.toHaveBeenCalled()
     page.unmount()
     params.entryId = 'first'
@@ -112,9 +142,9 @@ describe('workout logger', () => {
     clearSessionDrafts('other')
     params.entryId = 'second'
     render(<LogExercisePage />)
-    expect(weights()).toEqual(['22.5', '30', '40', '40'])
+    expect(weights()).toEqual(['22.5'])
     click('Discard changes')
-    expect(weights()).toEqual(['20', '30', '40'])
+    expect(weights()).toEqual(['40'])
     expect(window.localStorage.length).toBe(0)
   })
 
@@ -131,8 +161,8 @@ describe('workout logger', () => {
   it('does not silently confirm all plan targets', () => {
     sets.second = [set('a', 20, null), set('b', 30, null)]
     render(<LogExercisePage />)
-    fireEvent.click(screen.getByLabelText('Set 2 completed'))
-    click('Save changes')
+    click('Edit set 2')
+    click('Complete set 2')
     expect(mutations.updateSet).toHaveBeenCalledTimes(1)
     expect(mutations.updateSet).toHaveBeenCalledWith(
       'b',
@@ -144,12 +174,15 @@ describe('workout logger', () => {
   it('retains the unsaved draft if a set mutation fails and deletes only an explicitly removed row', () => {
     mutations.removeSet.mockReturnValueOnce({ ok: false })
     render(<LogExercisePage />)
+    click('Edit set 1')
+    click('Increase Weight')
+    click(/Type & RPE/)
     click('Remove set 1')
-    click('Save 2 sets')
+    click('Remove')
     expect(mutations.removeSet).toHaveBeenCalledWith('a', expect.any(Function))
     expect(screen.getByRole('alert').textContent).toContain('Could not save')
     expect(navigate).not.toHaveBeenCalled()
-    expect(toast).not.toHaveBeenCalled()
+    expect(rest.start).not.toHaveBeenCalled()
     expect(window.localStorage.getItem(draftKey('session', 'press', 'second'))).toBeTruthy()
     clearSessionDrafts('session')
     expect(window.localStorage.length).toBe(0)
@@ -167,29 +200,31 @@ describe('workout logger', () => {
     ]
     render(<LogExercisePage />)
     expect(screen.getAllByText('PR')).toHaveLength(1)
-    fireEvent.click(screen.getAllByLabelText('Increase Weight')[2])
+    click('Edit set 3')
+    click('Increase Weight')
     expect(screen.queryByText('PR')).toBeNull()
   })
 
   it('refuses to overwrite a synced set while editing or after reloading', () => {
     const page = render(<LogExercisePage />)
-    click('Remove set 1')
+    click('Increase Weight')
     sets.second.push(set('extra', 50))
     page.rerender(<LogExercisePage />)
-    click('Save 2 sets')
+    click('Complete set 4')
     expect(screen.getByRole('alert').textContent).toContain('changed elsewhere')
     expect(mutations.removeSet).not.toHaveBeenCalled()
     page.unmount()
     render(<LogExercisePage />)
-    expect(weights()).toEqual(['20', '30', '40', '50'])
+    expect(weights()).toEqual(['50'])
   })
 
-  it('keeps new exercise logging available and guards against repeated taps', () => {
+  it('keeps new exercise logging available and guards against repeated taps', async () => {
     params.entryId = undefined
     entries = []
     render(<LogExercisePage />)
     expect(screen.queryByText('PR')).toBeNull()
-    click('Save 1 set')
+    click('Increase Weight')
+    click('Complete set 1')
     click('Saving…')
     expect(mutations.addExerciseToWorkout).toHaveBeenCalledTimes(1)
     expect(mutations.addSet).toHaveBeenCalledWith(
@@ -198,7 +233,101 @@ describe('workout logger', () => {
       expect.any(Function),
     )
     expect(mutations.addSet).toHaveBeenCalledTimes(1)
-    act(() => mutations.addSet.mock.calls[0][2]())
+    expect(rest.start).not.toHaveBeenCalled()
+    entries = [block('new', 0)]
+    sets.new = [set('inserted', 22.5)]
+    await act(async () => mutations.addSet.mock.calls[0][2]())
+    expect(navigate).not.toHaveBeenCalled()
+    expect(rest.start).toHaveBeenCalledTimes(1)
+    const second = screen.getByRole('button', { name: 'Complete set 2' })
+    fireEvent.click(second, { detail: 2 })
+    expect(mutations.addSet).toHaveBeenCalledTimes(1)
+    click('Undo')
+    expect(mutations.removeSet).toHaveBeenCalledWith('inserted', expect.any(Function))
+    sets.new = []
+    await act(async () => mutations.removeSet.mock.calls[0][1]())
+    expect(weights()).toEqual(['22.5'])
+    expect(rest.skip).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: 'Complete set 1' })).toBeTruthy()
+    click('Back to workout')
     expect(navigate).toHaveBeenCalledWith('/workout')
+  })
+  it('prefills the corresponding prior row then the last working weight, without starting rest if disabled', async () => {
+    sets.second = []
+    history = [20, 25].map((kg, i) => ({
+      ...set('old' + i, kg),
+      sessionId: 'old',
+      sessionStartedAt: '2026-02-01T10:00:00Z',
+      orderIndex: i,
+    }))
+    render(<LogExercisePage />)
+    expect(weights()).toEqual(['20'])
+    fireEvent.click(screen.getByLabelText('Auto rest'))
+    click('Complete set 1')
+    sets.second = [set('inserted', 20)]
+    await act(async () => mutations.addSet.mock.calls[0][2]())
+    expect(rest.start).not.toHaveBeenCalled()
+    expect(weights()).toEqual(['25'])
+    click('Increase Weight')
+    mutations.addSet.mockReturnValueOnce({ ok: true, value: { id: 'another' } })
+    click('Complete set 2')
+    sets.second = [...sets.second, set('another', 27.5)]
+    await act(async () => mutations.addSet.mock.calls[1][2]())
+    expect(weights()).toEqual(['27.5'])
+    expect(rest.start).not.toHaveBeenCalled()
+  })
+
+  it('keeps unsaved changes in another target through completion and undo', async () => {
+    sets.second = [set('a', 20, null), set('b', 30, null)]
+    const page = render(<LogExercisePage />)
+    click('Increase Weight')
+    click('Edit set 2')
+    click('Complete set 2')
+    sets.second = [sets.second[0], set('b', 30)]
+    await act(async () => mutations.updateSet.mock.calls[0][2]())
+    expect(weights()).toEqual(['22.5'])
+    click('Undo')
+    expect(mutations.updateSet).toHaveBeenLastCalledWith(
+      'b',
+      expect.objectContaining({ completedAt: null }),
+      expect.any(Function),
+    )
+    sets.second = [sets.second[0], set('b', 30, null)]
+    await act(async () => mutations.updateSet.mock.calls[1][2]())
+    page.unmount()
+    render(<LogExercisePage />)
+    expect(weights()).toEqual(['22.5'])
+    expect(screen.getByRole('button', { name: 'Complete set 1' })).toBeTruthy()
+  })
+
+  it('converts typed pounds and saves RPE and type only for the selected set', () => {
+    unit = 'lb'
+    render(<LogExercisePage />)
+    fireEvent.change(screen.getByLabelText('Weight (lb)'), { target: { value: '110' } })
+    click(/Type & RPE/)
+    click('Set type: Normal')
+    click('8')
+    click('Complete set 4')
+    expect(mutations.addSet).toHaveBeenCalledWith(
+      'second',
+      expect.objectContaining({ weightKg: 49.9, rpe: 8, setType: 'warmup' }),
+      expect.any(Function),
+    )
+  })
+
+  it('requires positive duration and preserves fractional minutes in seconds', () => {
+    type = 'timed'
+    sets.second = []
+    render(<LogExercisePage />)
+    fireEvent.change(screen.getByLabelText('Minutes'), { target: { value: '0' } })
+    click('Complete set 1')
+    expect(mutations.addSet).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByLabelText('Minutes'), { target: { value: '2,5' } })
+    click('Complete set 1')
+    expect(mutations.addSet).toHaveBeenCalledWith(
+      'second',
+      expect.objectContaining({ durationSec: 150 }),
+      expect.any(Function),
+    )
   })
 })

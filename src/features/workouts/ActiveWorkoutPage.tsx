@@ -1,14 +1,21 @@
-import { clearSessionDrafts, hasSessionDrafts } from './logDraft'
+import { useRestTimer } from '@/shared/rest/RestTimerContext'
+import {
+  clearSessionDrafts,
+  hasSessionDrafts,
+  sessionDrafts,
+  draftKey,
+  storeDraft,
+} from './logDraft'
 import { useToast } from '@/shared/components/Toast'
 import { useActiveWorkout } from './useActiveWorkout'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@evolu/react'
 import { Check, ChevronLeft, Dumbbell, Layers, Pause, Play, Plus } from 'lucide-react'
-import { completedSetsForSession, sessionExercises } from '@/evolu/queries'
+import { completedSetsForSession, sessionExercises, exerciseById } from '@/evolu/queries'
 import { useBodyCacheMutations } from '@/evolu/mutations'
 import type { SessionExerciseRow, WorkoutSessionRow } from '@/evolu/rows'
-import type { WorkoutExerciseId, WorkoutSessionId } from '@/evolu/schema'
+import type { ExerciseId, WorkoutExerciseId, WorkoutSessionId } from '@/evolu/schema'
 import { CircleButton } from '@/shared/components/CircleButton'
 import { Button } from '@/shared/components/Button'
 import { ConfirmSheet } from '@/shared/components/ConfirmSheet'
@@ -47,6 +54,7 @@ function ActiveWorkoutInner({ session }: { session: WorkoutSessionRow }) {
   const navigate = useNavigate()
   const { showToast } = useToast()
   const { unit } = useUnits()
+  const { skip } = useRestTimer()
   const {
     finishWorkoutSession,
     discardWorkoutSession,
@@ -69,7 +77,9 @@ function ActiveWorkoutInner({ session }: { session: WorkoutSessionRow }) {
     return () => clearInterval(t)
   }, [])
 
-  const empty = entries.length === 0
+  const [drafts] = useState(() => sessionDrafts(session.id))
+  const visibleDrafts = drafts.filter((d) => !d.entryId || entries.some((e) => e.id === d.entryId))
+  const empty = entries.length === 0 && !visibleDrafts.length
   // Finishing requires at least one confirmed set — starting a plan adds
   // exercises (and ghost target sets) but nothing is logged until the user
   // confirms a set, so exercise count alone mustn't unlock Finish.
@@ -128,6 +138,7 @@ function ActiveWorkoutInner({ session }: { session: WorkoutSessionRow }) {
       return
     }
     const result = finishWorkoutSession(session.id, elapsedSec, () => {
+      skip()
       clearSessionDrafts(session.id)
       navigate('/workout/finish', { state: { sessionId: session.id } })
     })
@@ -166,11 +177,15 @@ function ActiveWorkoutInner({ session }: { session: WorkoutSessionRow }) {
       return
     }
     if (confirm.kind === 'remove') {
-      removeExerciseFromWorkout(confirm.entry.id as WorkoutExerciseId)
+      const { id, exerciseId } = confirm.entry
+      const result = removeExerciseFromWorkout(id as WorkoutExerciseId)
+      if (result.ok && exerciseId) storeDraft(draftKey(session.id, exerciseId, id), null, '')
+      if (!result.ok) showToast('Could not remove exercise')
       setConfirm(null)
       return
     }
     const result = discardWorkoutSession(session.id, () => {
+      skip()
       clearSessionDrafts(session.id)
       navigate('/', { replace: true })
     })
@@ -201,40 +216,48 @@ function ActiveWorkoutInner({ session }: { session: WorkoutSessionRow }) {
           <button
             type="button"
             onClick={handleDiscard}
-            className="text-[13px] font-semibold text-muted active:scale-[0.97]"
+            className="min-h-touch text-sm font-semibold text-muted active:scale-[0.97]"
           >
             Discard
           </button>
         </header>
 
-        <HeroStat
-          intro={paused ? 'Paused' : 'Workout in progress'}
-          value={formatDurationSec(elapsedSec)}
-          size={52}
-          chips={
-            <>
-              <MetaChip icon={<Dumbbell size={13} strokeWidth={2} />}>
-                {entries.length} {entries.length === 1 ? 'exercise' : 'exercises'}
-              </MetaChip>
-              <MetaChip icon={<Layers size={13} strokeWidth={2} />}>
-                {completedSets.length} {completedSets.length === 1 ? 'set' : 'sets'}
-              </MetaChip>
-              {volumeKg > 0 && (
-                <MetaChip>
-                  {formatVolume(volumeKg, unit)} {unit}
+        <section className="rounded-3xl bg-gradient-to-br from-[#292d53] to-surface p-5">
+          <HeroStat
+            intro={paused ? 'Paused' : 'Workout in progress'}
+            value={formatDurationSec(elapsedSec)}
+            size={42}
+            chips={
+              <>
+                <MetaChip icon={<Dumbbell size={13} strokeWidth={2} />}>
+                  {entries.length} {entries.length === 1 ? 'exercise' : 'exercises'}
                 </MetaChip>
-              )}
-            </>
-          }
-        />
-
+                <MetaChip icon={<Layers size={13} strokeWidth={2} />}>
+                  {completedSets.length} {completedSets.length === 1 ? 'set' : 'sets'}
+                </MetaChip>
+                {volumeKg > 0 && (
+                  <MetaChip>
+                    {formatVolume(volumeKg, unit)} {unit}
+                  </MetaChip>
+                )}
+              </>
+            }
+          />
+        </section>
+        {visibleDrafts.length > 0 && (
+          <section className="mt-5">
+            <SectionHeader>Unsaved changes</SectionHeader>
+            {visibleDrafts.map(({ exerciseId, entryId }) => (
+              <DraftLink key={entryId ?? exerciseId} exerciseId={exerciseId} entryId={entryId} />
+            ))}
+          </section>
+        )}
         <Divider className="my-6" />
         <SectionHeader>Exercises</SectionHeader>
 
         {empty ? (
           <p className="mb-2 text-[13.5px] leading-[1.5] text-muted">
-            Nothing logged yet. Add the first exercise you’re about to do — we’ll show what you did
-            last time.
+            Choose a saved exercise, search the catalog or add your own machine.
           </p>
         ) : (
           <div className="flex flex-col gap-[16px]">
@@ -264,7 +287,7 @@ function ActiveWorkoutInner({ session }: { session: WorkoutSessionRow }) {
         <button
           type="button"
           onClick={() => navigate('/workout/add')}
-          className="mt-[18px] flex min-h-[44px] w-full items-center gap-[13px] text-left transition-transform active:scale-[0.99]"
+          className="mt-[18px] flex min-h-touch w-full items-center gap-[13px] text-left transition-transform active:scale-[0.99]"
         >
           <span className="flex h-[42px] w-[42px] flex-none items-center justify-center rounded-[14px] border border-dashed border-white/[0.22] text-accent">
             <Plus size={20} strokeWidth={2} />
@@ -313,5 +336,25 @@ function ActiveWorkoutInner({ session }: { session: WorkoutSessionRow }) {
         onClose={() => setConfirm(null)}
       />
     </>
+  )
+}
+
+function DraftLink({
+  exerciseId,
+  entryId,
+}: {
+  exerciseId: ExerciseId
+  entryId: WorkoutExerciseId | null
+}) {
+  const navigate = useNavigate()
+  const exercise = useQuery(exerciseById(exerciseId))[0]
+  return (
+    <button
+      type="button"
+      className="block min-h-touch w-full break-words rounded-control bg-accent/10 px-4 text-left text-sm font-semibold text-accent"
+      onClick={() => navigate('/workout/log/' + exerciseId + (entryId ? '/' + entryId : ''))}
+    >
+      Resume draft · {exercise?.name ?? 'Exercise'}
+    </button>
   )
 }

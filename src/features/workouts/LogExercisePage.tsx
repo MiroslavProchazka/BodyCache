@@ -1,58 +1,53 @@
 import { useEffect, useRef, useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@evolu/react'
-import { ChevronLeft, Copy, Plus, Minus, X, Check, Timer } from 'lucide-react'
 import {
-  exerciseById,
-  sessionExercises,
-  setsForWorkoutExercise,
-  completedSetsForExercise,
-} from '@/evolu/queries'
-import { useBodyCacheMutations } from '@/evolu/mutations'
-import type { ExerciseId, ExerciseType, WorkoutExerciseId, WorkoutSessionId } from '@/evolu/schema'
+  ChevronLeft,
+  ChevronDown,
+  Check,
+  History,
+  Undo2,
+  Timer,
+  Circle,
+  Pencil,
+} from 'lucide-react'
+import { exerciseById, sessionExercises, completedSetsForExercise } from '@/evolu/queries'
+import type { ExerciseId, ExerciseType, WorkoutSessionId } from '@/evolu/schema'
 import { CircleButton } from '@/shared/components/CircleButton'
 import { Button } from '@/shared/components/Button'
-import { Divider } from '@/shared/components/Divider'
-import { Overline } from '@/shared/components/Overline'
-import { useToast } from '@/shared/components/Toast'
+import { FloatingAction } from '@/shared/components/FloatingAction'
+import { ConfirmSheet } from '@/shared/components/ConfirmSheet'
 import { useUnits } from '@/shared/units/UnitsContext'
-import { useRestTimer } from '@/shared/rest/RestTimerContext'
 import { formatRelativeDay } from '@/shared/utils/dates'
-import {
-  toDisplayWeight,
-  fromDisplayWeight,
-  formatSetSummary,
-  type Unit,
-} from '@/shared/utils/units'
+import { formatSetSummary, formatDuration } from '@/shared/utils/units'
 import {
   groupSessions,
   previousSession,
-  sessionTrend,
   bestSet,
   isPersonalRecord,
   workingSets,
 } from '@/shared/utils/exerciseStats'
-import { TrendBadge } from '@/features/exercises/TrendBadge'
 import { PrBadge } from '@/features/exercises/PrBadge'
 import { toHistorySets } from '@/features/exercises/history'
-import {
-  draftKey,
-  loadDraft,
-  storeDraft,
-  setRevision,
-  type DraftRow,
-  type DraftSet,
-} from './logDraft'
+import { draftKey, type DraftRow } from './logDraft'
 import { useActiveWorkout } from './useActiveWorkout'
-import { saveLog } from './saveLog'
-import { SET_FIELDS, DEFAULT_VALUES, type SetFieldDef, type SetFieldKey } from './setFields'
+import { useSetEditor } from './useSetEditor'
+import { StepperField } from './StepperField'
 import { SetTypeTag } from './SetTypeTag'
-import { narrowSetType, nextSetType, setTypeLabel } from './setTypes'
-import { RPE_VALUES, clampRpe, formatRpe } from './rpe'
+import { nextSetType, setTypeLabel } from './setTypes'
+import { RPE_VALUES, formatRpe } from './rpe'
 
-/** Clamp a canonical field value: ≥0, whole numbers for integer fields, else 0.1. */
-const clampFieldValue = (value: number, f: SetFieldDef): number =>
-  Math.max(0, f.integer ? Math.round(value) : Math.round(value * 10) / 10)
+const summary = ({ fields }: DraftRow) => ({
+  weightKg: null,
+  reps: null,
+  addedWeightKg: null,
+  assistanceWeightKg: null,
+  durationSec: null,
+  distanceMeters: null,
+  ...fields,
+})
+const columns =
+  'grid grid-cols-[2rem_minmax(0,1fr)_minmax(0,1fr)_1.5rem] items-center gap-1 px-2 text-left'
 
 export function LogExercisePage() {
   const active = useActiveWorkout()
@@ -83,46 +78,25 @@ function LogInner({
 }) {
   const navigate = useNavigate()
   const { unit } = useUnits()
-  const { showToast } = useToast()
-  const rest = useRestTimer()
-  const mutations = useBodyCacheMutations()
-
   const exercise = useQuery(exerciseById(exerciseId))[0]
   const entries = useQuery(sessionExercises(sessionId))
   // Legacy add links have only the exercise ID. Never silently pick the first
   // block if there are two. Pin the selection while a save is in flight.
   const matches = entries.filter((entry) => entry.exerciseId === exerciseId)
-  const [entryId] = useState(() =>
+  const [initialId] = useState(() =>
     requestedId
       ? matches.find((entry) => entry.id === requestedId)?.id
       : matches.length === 1
         ? matches[0].id
         : undefined,
   )
-  const existingSets = useQuery(setsForWorkoutExercise(entryId ?? ('' as WorkoutExerciseId)))
-  const key = draftKey(sessionId, exerciseId, entryId)
-  const [historyOpen, setHistoryOpen] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const busy = useRef(false)
-  const mounted = useRef(true)
-  const [error, setError] = useState('')
-  const [storageError, setStorageError] = useState(false)
-  useEffect(() => {
-    mounted.current = true
-    return () => {
-      mounted.current = false
-    }
-  }, [])
-
   const allSets = toHistorySets(useQuery(completedSetsForExercise(exerciseId)))
   const history = allSets.filter(
     (s) =>
       s.sessionId !== sessionId && Date.parse(s.sessionStartedAt) < Date.parse(startedAt ?? ''),
   )
   const type = (exercise?.type as ExerciseType) ?? 'strength'
-  const fields = SET_FIELDS[type]
   const prev = previousSession(history)
-  const trend = sessionTrend(history, type, sessionId)
 
   // Only award the best persisted set across this workout's blocks. A first
   // workout is a baseline. Later workouts never affect an older record.
@@ -133,158 +107,30 @@ function LogInner({
       ? best
       : null
 
-  /** Read the type's fields off a source row, falling back to defaults. */
-  const fieldsOf = (source: Partial<Record<SetFieldKey, number | null>> | null): DraftSet => {
-    const d: DraftSet = {}
-    for (const f of fields) d[f.key] = source?.[f.key] ?? DEFAULT_VALUES[f.key]
-    return d
-  }
-
-  // Seed once: existing sets (editing) → previous top working set → defaults.
-  // RPE is a felt value, not a target, so it's only seeded when editing real
-  // logged sets — never pre-filled from history the way metrics are.
-  const [revision] = useState(() => setRevision(existingSets))
-  const [seed] = useState<DraftRow[]>(() => {
-    if (entryId && existingSets.length > 0)
-      return existingSets.map((s) => ({
-        id: s.id,
-        planned: s.completedAt == null ? true : undefined,
-        fields: fieldsOf(s),
-        setType: narrowSetType(s.setType),
-        rpe: clampRpe(s.rpe),
-      }))
-    const top = prev ? bestSet(workingSets(prev.sets), type) : null
-    return [{ fields: fieldsOf(top), setType: null, rpe: null }]
+  const editor = useSetEditor({
+    sessionId,
+    exerciseId,
+    initialId,
+    entries,
+    previous: prev?.sets ?? [],
+    type,
   })
-
-  const [draft, setDraft] = useState(() => loadDraft(key, existingSets, fields) ?? seed)
+  const { entryId, fields, rows, row, selected, saving, dirty, rest } = editor
+  const editing = !!row.id && !row.planned
+  const changed = dirty.includes(row)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [remove, setRemove] = useState(false)
+  const [options, setOptions] = useState(false)
+  const activeRow = useRef<HTMLButtonElement>(null)
   useEffect(() => {
-    if (draft !== seed) setStorageError(!storeDraft(key, draft, revision))
-  }, [draft, seed, key, revision])
-  const discardDraft = () => {
-    setStorageError(!storeDraft(key, null, revision))
-    setDraft(seed)
-    setRpePickerRow(null)
-    setError('')
-  }
-
-  // Which row's RPE picker is expanded (only one open at a time), or null.
-  const [rpePickerRow, setRpePickerRow] = useState<number | null>(null)
-
-  const step = (index: number, f: SetFieldDef, dir: 1 | -1) =>
-    setDraft((ds) =>
-      ds.map((row, j) =>
-        j === index
-          ? {
-              ...row,
-              fields: {
-                ...row.fields,
-                [f.key]: clampFieldValue((row.fields[f.key] ?? 0) + dir * f.step, f),
-              },
-            }
-          : row,
-      ),
-    )
-
-  /** Commit a typed value (already parsed to canonical units) for a field. */
-  const setValue = (index: number, f: SetFieldDef, value: number) =>
-    setDraft((ds) =>
-      ds.map((row, j) =>
-        j === index ? { ...row, fields: { ...row.fields, [f.key]: value } } : row,
-      ),
-    )
-
-  /** Cycle a row's set type: Normal → Warm-up → Drop → Failure → Normal. */
-  const cycleType = (index: number) =>
-    setDraft((ds) =>
-      ds.map((row, j) => (j === index ? { ...row, setType: nextSetType(row.setType) } : row)),
-    )
-
-  /** Set a row's RPE, or clear it when the current value is tapped again. */
-  const setRpe = (index: number, value: number) => {
-    setDraft((ds) =>
-      ds.map((row, j) => (j === index ? { ...row, rpe: row.rpe === value ? null : value } : row)),
-    )
-    setRpePickerRow(null)
-  }
-
-  // New sets clone the last row's values but start as a normal working set with
-  // no RPE (perceived exertion is logged fresh per set, not carried forward).
-  const addDraftSet = () =>
-    setDraft((ds) => [
-      ...ds,
-      { fields: { ...(ds[ds.length - 1]?.fields ?? fieldsOf(null)) }, setType: null, rpe: null },
-    ])
-
-  const removeDraftSet = (index: number) => {
-    setRpePickerRow(null)
-    setDraft((ds) => ds.filter((_, j) => j !== index))
-  }
-
-  const copyPrevious = () => {
-    if (!prev || prev.sets.length === 0) return
-    // Copy values, never IDs or completion state. Keep extra rows until
-    // explicitly removed, even when last time had fewer sets.
-    const copied = prev.sets.map((s, i) => ({
-      ...draft[i],
-      fields: fieldsOf(s),
-      setType: narrowSetType(s.setType),
-      rpe: clampRpe(s.rpe),
-    }))
-    setDraft([...copied, ...draft.slice(copied.length)])
-    showToast('Copied last workout')
-  }
-
-  const primary = type === 'distance' ? 'distanceMeters' : type === 'timed' ? 'durationSec' : 'reps'
-  const validCount = draft.filter((r) => !r.planned && (r.fields[primary] ?? 0) > 0).length
-
-  const handleSave = () => {
-    if (busy.current) return
-    if (revision !== setRevision(existingSets)) {
-      setError('These sets changed elsewhere. Reopen the exercise to review them before saving.')
-      return
-    }
-    if (draft.some((row) => !row.planned && !(Number(row.fields[primary]) > 0))) {
-      setError(
-        'Enter a positive value for ' +
-          fields.find((f) => f.key === primary)?.label +
-          ' in each completed set.',
-      )
-      return
-    }
-    busy.current = true
-    setSaving(true)
-    setError('')
-    const timeout = window.setTimeout(() => {
-      if (mounted.current)
-        setError('Save not confirmed. Reopen this exercise to check before trying again.')
-    }, 15000)
-    const finish = (saved = true) => {
-      window.clearTimeout(timeout)
-      storeDraft(key, null, revision)
-      if (!mounted.current) return
-      if (saved) showToast('Changes saved')
-      navigate('/workout')
-    }
-    try {
-      const result = saveLog(
-        mutations,
-        { sessionId, exerciseId, entryId, entries, sets: existingSets, draft, fields },
-        finish,
-      )
-      if (result === 'pending') return
-      if (result === 'unchanged') {
-        finish(false)
-        return
-      }
-    } catch {
-      // Synchronous database failures must leave the draft editable.
-    }
-    window.clearTimeout(timeout)
-    busy.current = false
-    setSaving(false)
-    setError('Could not save your sets. Your changes are still here.')
-  }
+    const button = activeRow.current
+    const list = button?.parentElement
+    if (!button || !list) return
+    const top = button.offsetTop
+    if (top < list.scrollTop) list.scrollTop = top
+    else if (top + button.offsetHeight > list.scrollTop + list.clientHeight)
+      list.scrollTop = top + button.offsetHeight - list.clientHeight
+  }, [selected, rows.length])
 
   if ((requestedId && !entryId) || (entryId && !matches.some((e) => e.id === entryId))) {
     return <Navigate to="/workout" replace />
@@ -327,372 +173,281 @@ function LogInner({
     )
   }
 
+  const note = matches.find((m) => m.id === entryId)?.notes || exercise.notes
+  const count = rows.filter((r) => r.id && !r.planned).length
+
   return (
-    <div className="px-[22px] pb-[40px] pt-[14px]">
-      <header className="mb-[22px] flex items-center gap-3">
-        <CircleButton
-          onClick={() => (historyOpen ? setHistoryOpen(false) : navigate('/workout'))}
-          label="Back"
-        >
-          <ChevronLeft size={18} strokeWidth={1.75} />
+    <div className="px-gutter pb-5 pt-3">
+      <header className="flex items-center justify-between gap-3">
+        <CircleButton label="Back to workout" onClick={() => navigate('/workout')}>
+          <ChevronLeft size={22} />
         </CircleButton>
-        <div className="min-w-0 flex-1 text-center">
-          <div className="truncate font-display text-[17px] font-semibold tracking-[-0.01em] text-white">
+        <div className="min-w-0 flex-1">
+          <h1 className="break-words font-display text-lg font-bold leading-tight">
             {exercise.name}
-          </div>
+          </h1>
+          <p aria-live="polite" className="mt-1 text-caption text-muted">
+            {count ? count + ' ' + (count === 1 ? 'set' : 'sets') + ' done' : 'No sets yet'}
+            {prev ? ' · ' + formatRelativeDay(prev.startedAt) : ' · First workout'}
+          </p>
         </div>
         <button
           type="button"
-          onClick={() => setHistoryOpen(!historyOpen)}
+          className="flex min-h-touch min-w-touch items-center justify-center gap-1 text-sm font-semibold text-accent"
           aria-expanded={historyOpen}
-          className="flex-none text-[13px] font-semibold text-accent"
+          onClick={() => setHistoryOpen(!historyOpen)}
         >
+          <History size={17} aria-hidden="true" />
           History
         </button>
       </header>
-
+      {note && (
+        <details className="mt-2 break-words text-sm text-muted">
+          <summary className="min-h-touch cursor-pointer py-3 font-semibold">
+            Exercise notes
+          </summary>
+          <p className="whitespace-pre-line pb-2">{note}</p>
+        </details>
+      )}
       {historyOpen && (
         <section
           aria-label="Exercise history"
-          className="mb-5 max-h-64 overflow-auto rounded-2xl bg-surface p-4 text-sm"
+          className="my-3 max-h-64 overflow-auto rounded-control bg-surface px-4 pt-3 text-sm"
         >
           {!prev && <p>No previous workouts.</p>}
           {groupSessions(history).map((group) => (
             <div className="mb-3" key={group.sessionId}>
-              <h2 className="font-semibold">{formatRelativeDay(group.startedAt)}</h2>
+              <h2 className="mb-1 font-semibold text-muted">
+                {formatRelativeDay(group.startedAt)}
+              </h2>
               {group.sets.map((set) => (
-                <p key={set.id}>{formatSetSummary(set, type, unit)}</p>
+                <p className="tnum" key={set.id}>
+                  <SetTypeTag value={set.setType} /> {formatSetSummary(set, type, unit)}
+                  {set.rpe ? ' · RPE ' + set.rpe : ''}
+                </p>
               ))}
             </div>
           ))}
           <button
             type="button"
-            className="min-h-11 font-semibold text-accent"
+            className="min-h-touch font-semibold text-accent"
             onClick={() => setHistoryOpen(false)}
           >
             Close history
           </button>
         </section>
       )}
-      {storageError && (
-        <p role="alert">Local draft unavailable. Save before leaving this screen.</p>
-      )}
       <fieldset disabled={saving} className="min-w-0">
-        {draft !== seed && (
-          <div className="mb-3 flex items-center justify-between text-sm text-muted">
-            <span>Unsaved draft</span>
-            <button
-              type="button"
-              className="min-h-11 font-semibold text-accent"
-              onClick={discardDraft}
-            >
-              Discard changes
-            </button>
+        <div
+          className={
+            columns + ' mb-1 mt-5 text-caption font-semibold uppercase tracking-wide text-muted'
+          }
+        >
+          <span>Set</span>
+          <span>Previous</span>
+          <span>Today</span>
+        </div>
+        <div className="relative max-h-[10.5rem] overflow-auto rounded-control border border-divider">
+          {rows.map((r, i) => {
+            const prior = prev?.sets[i]
+            const done = r.id && !r.planned && !dirty.includes(r)
+            return (
+              <button
+                type="button"
+                key={r.id ?? i}
+                ref={i === selected ? activeRow : null}
+                aria-label={'Edit set ' + (i + 1)}
+                aria-pressed={i === selected}
+                onClick={() => editor.select(i)}
+                className={
+                  columns +
+                  ' min-h-touch w-full border-l-[3px] py-2 text-sm tnum ' +
+                  (i === selected
+                    ? 'border-accent bg-accent/15 text-accent'
+                    : 'border-transparent text-soft')
+                }
+              >
+                <span className="font-bold">{i + 1}</span>
+                <span className="break-words text-muted">
+                  {prior ? formatSetSummary(prior, type, unit, true) : '—'}
+                </span>
+                <span className="flex flex-wrap items-center gap-1 break-words font-semibold">
+                  <SetTypeTag value={r.setType} />
+                  <span className="min-w-0">{formatSetSummary(summary(r), type, unit, true)}</span>
+                  {done && record?.id === r.id && <PrBadge />}
+                </span>
+                {done ? (
+                  <Check className="text-success" size={18} aria-label="Completed" />
+                ) : dirty.includes(r) ? (
+                  <Pencil size={15} aria-label="Draft" />
+                ) : (
+                  <Circle size={15} aria-label="Not completed" />
+                )}
+              </button>
+            )
+          })}
+        </div>
+        <div className="mt-4 rounded-control bg-surface px-3 pt-3">
+          <div className="mb-2 flex items-center justify-between">
+            <h2 className="font-display text-base font-bold">Set {selected + 1}</h2>
+            <span className="text-caption font-semibold text-muted">
+              {changed ? 'Draft' : editing ? 'Completed' : row.planned ? 'Plan target' : 'Next set'}
+            </span>
           </div>
-        )}
-        {/* Draft sets — each a flat editor block. */}
-        {draft.map((row, i) => (
-          <div key={row.id ?? i}>
-            {i > 0 && <Divider className="my-5" />}
-            <div className="mb-[14px] flex items-center gap-2">
-              <span className="whitespace-nowrap rounded-lg bg-neon/[0.16] px-[10px] py-1 text-[12.5px] font-semibold text-accent">
-                Set {i + 1}
-              </span>
-              {/* Tap to cycle the set type (Normal → Warm-up → Drop → Failure). */}
-              <button
-                type="button"
-                onClick={() => cycleType(i)}
-                aria-label={`Set ${i + 1} type: ${setTypeLabel(row.setType)}`}
-                className="whitespace-nowrap rounded-lg border border-white/10 px-[10px] py-1 text-[12px] font-semibold text-muted active:scale-[0.97]"
-              >
-                {setTypeLabel(row.setType)}
-              </button>
-              {/* Optional perceived exertion: tap to open a 1–10 picker. */}
-              <button
-                type="button"
-                onClick={() => setRpePickerRow((r) => (r === i ? null : i))}
-                aria-label={`Set ${i + 1} RPE: ${row.rpe ?? 'not set'}`}
-                aria-expanded={rpePickerRow === i}
-                className={`whitespace-nowrap rounded-lg border px-[10px] py-1 text-[12px] font-semibold active:scale-[0.97] ${
-                  row.rpe != null
-                    ? 'border-neon/40 bg-neon/[0.16] text-accent'
-                    : 'border-white/10 text-muted'
-                }`}
-              >
-                {formatRpe(row.rpe)}
-              </button>
-              {record &&
-                record.id === row.id &&
-                row.setType !== 'warmup' &&
-                fields.every(
-                  ({ key }) => row.fields[key] === (record[key] ?? DEFAULT_VALUES[key]),
-                ) && <PrBadge />}
-              <span className="flex-1" />
-              {draft.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => removeDraftSet(i)}
-                  aria-label={`Remove set ${i + 1}`}
-                  className="flex h-[30px] w-[30px] flex-none items-center justify-center rounded-full text-faint active:scale-[0.94]"
-                >
-                  <X size={17} strokeWidth={1.9} />
-                </button>
-              )}
-            </div>
-            {row.planned !== undefined && (
-              <label className="mb-3 flex min-h-11 items-center gap-2 text-sm text-soft">
-                <input
-                  type="checkbox"
-                  className="h-5 w-5"
-                  checked={!row.planned}
-                  onChange={() =>
-                    setDraft((rows) =>
-                      rows.map((r, j) => (i === j ? { ...r, planned: !r.planned } : r)),
-                    )
-                  }
+          <div className="divide-y divide-divider">
+            {fields.map((f) => (
+              <div key={(row.id ?? selected) + f.key} className="py-2">
+                <StepperField
+                  field={f}
+                  value={row.fields[f.key] ?? 0}
+                  unit={unit}
+                  onCommit={(value) => editor.edit({ fields: { ...row.fields, [f.key]: value } })}
                 />
-                Set {i + 1} completed
-              </label>
-            )}
-            {rpePickerRow === i && (
-              <div
-                role="group"
-                aria-label={`Set ${i + 1} RPE`}
-                className="mb-[18px] flex flex-wrap gap-2"
+              </div>
+            ))}
+          </div>
+          <button
+            type="button"
+            aria-expanded={options}
+            onClick={() => setOptions(!options)}
+            className="flex min-h-touch w-full items-center justify-between border-t border-divider text-sm font-semibold"
+          >
+            <span className="text-muted">Type &amp; RPE</span>
+            <span className="flex items-center gap-1 text-accent">
+              {setTypeLabel(row.setType)}
+              {row.rpe ? ' · ' + formatRpe(row.rpe) : ''}
+              <ChevronDown size={16} className={options ? 'rotate-180' : ''} />
+            </span>
+          </button>
+          {options && (
+            <div className="pb-3">
+              <Button
+                fullWidth
+                variant="secondary"
+                onClick={() => editor.edit({ setType: nextSetType(row.setType) })}
               >
+                Set type: {setTypeLabel(row.setType)}
+              </Button>
+              <p className="mb-2 mt-4 text-caption text-muted">Effort (RPE) · Tap again to clear</p>
+              <div className="grid grid-cols-5 gap-1">
                 {RPE_VALUES.map((v) => (
                   <button
-                    key={v}
                     type="button"
-                    onClick={() => setRpe(i, v)}
+                    key={v}
                     aria-pressed={row.rpe === v}
-                    className={`h-9 min-w-9 flex-1 rounded-lg border text-[14px] font-semibold tnum active:scale-[0.95] ${
-                      row.rpe === v
-                        ? 'border-neon/50 bg-neon/[0.16] text-accent'
-                        : 'border-white/10 bg-inset text-soft'
-                    }`}
+                    onClick={() => editor.edit({ rpe: row.rpe === v ? null : v })}
+                    className={
+                      'min-h-touch rounded-xl text-sm font-bold ' +
+                      (row.rpe === v ? 'bg-accent text-ink' : 'bg-inset text-soft')
+                    }
                   >
                     {v}
                   </button>
                 ))}
               </div>
-            )}
-            <div className="mb-2 flex flex-col gap-[14px]">
-              {fields.map((f, idx) => (
-                <StepperField
-                  key={f.key}
-                  field={f}
-                  value={row.fields[f.key] ?? 0}
-                  unit={unit}
-                  large={idx === 0}
-                  onStep={(dir) => step(i, f, dir)}
-                  onCommit={(v) => setValue(i, f, v)}
-                />
-              ))}
-            </div>
-          </div>
-        ))}
-
-        <div className="mb-[22px] mt-[18px] flex gap-2">
-          <button
-            type="button"
-            onClick={addDraftSet}
-            className="flex flex-1 items-center justify-center gap-2 rounded-full border-[1.5px] border-dashed border-white/[0.16] py-[13px] text-[14.5px] font-semibold text-muted active:scale-[0.99]"
-          >
-            <Plus size={18} strokeWidth={2} />
-            Add set
-          </button>
-          <button
-            type="button"
-            onClick={() => rest.start()}
-            aria-label="Start rest timer"
-            className="flex items-center justify-center gap-2 rounded-full border border-white/[0.08] bg-inset px-[18px] text-[14.5px] font-semibold text-soft active:scale-[0.98]"
-          >
-            <Timer size={18} strokeWidth={2} />
-            Rest
-          </button>
-        </div>
-
-        <Button
-          variant="secondary"
-          fullWidth
-          onClick={copyPrevious}
-          disabled={!prev}
-          className="mb-[18px]"
-        >
-          <Copy size={17} strokeWidth={1.75} />
-          Copy last workout
-        </Button>
-
-        <Button variant="primary" fullWidth onClick={handleSave}>
-          <Check size={19} strokeWidth={2} />
-          {saving
-            ? 'Saving…'
-            : draft.some((r) => r.planned)
-              ? 'Save changes'
-              : 'Save ' + validCount + (validCount === 1 ? ' set' : ' sets')}
-        </Button>
-      </fieldset>
-      {error && (
-        <p role="alert" className="mt-4 text-sm text-danger">
-          {error}
-        </p>
-      )}
-
-      {/* Previous performance — the memory aid, recalled below the entry area. */}
-      <Divider className="my-6" />
-      <div className="mb-3 flex items-center justify-between">
-        <Overline className="whitespace-nowrap">
-          Last time · {prev ? formatRelativeDay(prev.startedAt) : '—'}
-        </Overline>
-        {(trend.dir === 'up' || trend.dir === 'down') && (
-          <TrendBadge trend={trend} unit={unit} size={15} />
-        )}
-      </div>
-      {prev ? (
-        <div className="flex flex-col gap-[10px]">
-          {prev.sets.map((s, i) => (
-            <div key={s.id} className="flex items-center gap-[13px]">
-              <span className="w-[44px] flex-none text-[11px] font-semibold uppercase tracking-[0.06em] text-faint">
-                Set {i + 1}
-              </span>
-              <SetTypeTag value={s.setType} />
-              <span className="flex-1 text-right text-[15px] font-semibold tnum text-white">
-                {formatSetSummary(s, type, unit)}
-              </span>
-              {s.rpe != null && (
-                <span className="w-[32px] flex-none text-right text-[12px] font-medium tnum text-faint">
-                  @{s.rpe}
-                </span>
+              {row.id && (
+                <button
+                  type="button"
+                  onClick={() => setRemove(true)}
+                  className="mt-2 min-h-touch w-full text-sm font-semibold text-danger"
+                >
+                  Remove set {selected + 1}
+                </button>
               )}
             </div>
-          ))}
+          )}
         </div>
-      ) : (
-        <p className="text-[13.5px] leading-[1.5] text-muted">
-          First time logging this — no previous data yet. Lift away.
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-1 text-sm">
+          <label className="flex min-h-touch items-center gap-2 font-semibold text-soft">
+            <input
+              type="checkbox"
+              aria-label="Auto rest"
+              className="h-5 w-5 accent-accent"
+              checked={editor.autoRest}
+              onChange={editor.toggleRest}
+            />
+            Auto rest · {formatDuration(rest.defaultSec)}
+          </label>
+          <button
+            type="button"
+            className="flex min-h-touch items-center gap-1 font-semibold text-accent"
+            onClick={() => rest.start()}
+          >
+            <Timer size={16} aria-hidden="true" />
+            Rest now
+          </button>
+        </div>
+        {!!dirty.length && (
+          <div className="flex flex-wrap items-center justify-between gap-1 text-sm">
+            <span className="text-muted">Unsaved draft</span>
+            <button
+              type="button"
+              className="min-h-touch font-semibold text-accent"
+              onClick={editor.discard}
+            >
+              Discard changes
+            </button>
+          </div>
+        )}
+      </fieldset>
+      {editor.storageError && (
+        <p role="alert" className="text-sm text-danger">
+          Local draft unavailable. Save before leaving this screen.
         </p>
       )}
-    </div>
-  )
-}
-
-/**
- * A single set-field control (SPEC steppers + TWEAK T6 typed entry): a −/+
- * stepper on either side of a big, editable value. The value is a real input
- * (`inputmode` decimal/numeric) that selects on focus, shows a neon-outlined
- * inset box while focused, and caches valid values as typed — clamped to ≥0, rounded for
- * integer fields, reverting to the previous value when left empty. Weight is
- * typed in the active unit and stored back in kg; minutes are typed as minutes.
- */
-function StepperField({
-  field,
-  value,
-  unit,
-  large,
-  onStep,
-  onCommit,
-}: {
-  field: SetFieldDef
-  /** Canonical stored value (kg for weight, seconds for minute fields). */
-  value: number
-  unit: Unit
-  large: boolean
-  onStep: (dir: 1 | -1) => void
-  onCommit: (canonical: number) => void
-}) {
-  /** Canonical value → the string shown in the active unit. */
-  const toDisplay = (v: number): string => {
-    if (field.isWeight) return String(toDisplayWeight(v, unit))
-    if (field.displayAsMinutes) return String(Number((v / 60).toFixed(2)))
-    return String(v)
-  }
-
-  const [text, setText] = useState(() => toDisplay(value))
-  const [focused, setFocused] = useState(false)
-  const inputRef = useRef<HTMLInputElement>(null)
-
-  // Keep the field in sync with stepper changes while the user isn't typing.
-  useEffect(() => {
-    if (!focused) setText(toDisplay(value))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [value, unit, focused])
-
-  const change = (raw: string) => {
-    setText(raw)
-    const t = raw.trim().replace(',', '.')
-    const n = Number(t)
-    if (t === '' || !Number.isFinite(n)) return
-    const canonical = field.isWeight
-      ? fromDisplayWeight(n, unit)
-      : field.displayAsMinutes
-        ? n * 60
-        : n
-    const clamped = clampFieldValue(canonical, field)
-    if (clamped <= Number.MAX_SAFE_INTEGER) onCommit(clamped)
-  }
-
-  const label = field.isWeight ? `${field.label} (${unit})` : field.label
-  const stepPx = large ? 48 : 40
-  const iconPx = large ? 20 : 17
-
-  return (
-    <div className="flex items-center gap-3">
-      <StepButton onClick={() => onStep(-1)} label={`Decrease ${field.label}`} size={stepPx}>
-        <Minus size={iconPx} strokeWidth={2} />
-      </StepButton>
-      <div className="flex min-w-0 flex-1 flex-col items-center">
-        <input
-          ref={inputRef}
-          type="text"
-          inputMode={field.integer && !field.displayAsMinutes ? 'numeric' : 'decimal'}
-          value={text}
-          aria-label={label}
-          onFocus={(e) => {
-            setFocused(true)
-            e.currentTarget.select()
-          }}
-          onChange={(e) => change(e.target.value)}
-          onBlur={() => setFocused(false)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') inputRef.current?.blur()
-          }}
-          className={`w-full max-w-[160px] rounded-[14px] bg-transparent text-center font-display font-extrabold tracking-[-0.03em] tnum text-white outline-none transition-colors focus:bg-inset focus:ring-2 focus:ring-neon ${
-            large ? 'text-[44px] leading-[1.1]' : 'text-[30px] leading-none'
-          }`}
-        />
-        <div className="mt-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-faint">
-          {label}
+      <FloatingAction className="flex-col">
+        {editor.error && (
+          <p role="alert" className="text-sm text-danger">
+            {editor.error}
+          </p>
+        )}
+        <div className="flex gap-2">
+          {editor.undo && (
+            <Button
+              variant="secondary"
+              className="!px-3"
+              disabled={saving}
+              onClick={() => void editor.commit('undo')}
+            >
+              <Undo2 size={17} aria-hidden="true" />
+              Undo
+            </Button>
+          )}
+          <Button
+            className="min-w-0 flex-1 !px-2 !py-4"
+            disabled={saving}
+            onClick={(event) => {
+              // A fast local acknowledgement can enable the next set within a double click.
+              if (event.detail > 1) return
+              if (editing && !changed) editor.select(rows.findIndex((r) => !r.id || r.planned))
+              else {
+                setOptions(false)
+                void editor.commit('save')
+              }
+            }}
+          >
+            <Check size={18} aria-hidden="true" />
+            {saving
+              ? 'Saving…'
+              : editing
+                ? changed
+                  ? 'Save changes'
+                  : 'Next set'
+                : 'Complete set ' + (selected + 1)}
+          </Button>
         </div>
-      </div>
-      <StepButton onClick={() => onStep(1)} label={`Increase ${field.label}`} size={stepPx}>
-        <Plus size={iconPx} strokeWidth={2} />
-      </StepButton>
+      </FloatingAction>
+      <ConfirmSheet
+        open={remove}
+        title={'Remove set ' + (selected + 1) + '?'}
+        confirmLabel="Remove"
+        confirmVariant="destructive"
+        onClose={() => setRemove(false)}
+        onConfirm={() => {
+          setRemove(false)
+          void editor.commit('remove')
+        }}
+      />
     </div>
-  )
-}
-
-/** Round inset stepper button (− / +), sized to its field's prominence. */
-function StepButton({
-  onClick,
-  label,
-  size,
-  children,
-}: {
-  onClick: () => void
-  label: string
-  size: number
-  children: React.ReactNode
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={label}
-      style={{ width: size, height: size }}
-      className="flex flex-none items-center justify-center rounded-full bg-inset text-white transition-transform active:scale-[0.94]"
-    >
-      {children}
-    </button>
   )
 }

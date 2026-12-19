@@ -1,6 +1,7 @@
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@evolu/react'
-import { ChevronUp, ChevronDown, Trash2 } from 'lucide-react'
+import { ChevronUp, ChevronDown, Trash2, Ellipsis, CheckCircle2 } from 'lucide-react'
 import { setsForWorkoutExercise } from '@/evolu/queries'
 import type { SessionExerciseRow } from '@/evolu/rows'
 import type { ExerciseId, ExercisePhotoId, ExerciseType } from '@/evolu/schema'
@@ -35,13 +36,16 @@ export function WorkoutEntryCard({
   onRemove: () => void
   onLinkNext?: () => void
 }) {
+  const [expanded, setExpanded] = useState(false)
   const navigate = useNavigate()
   const { unit } = useUnits()
   const type = entry.exerciseType as ExerciseType
   // A plan instantiates its target sets as incomplete "ghost" rows; count only
   // confirmed (completed) sets here so prescribed targets don't read as logged.
   // The targets still pre-fill the logger when the user taps in.
-  const sets = useQuery(setsForWorkoutExercise(entry.id)).filter((s) => s.completedAt != null)
+  const all = useQuery(setsForWorkoutExercise(entry.id))
+  const sets = all.filter((s) => s.completedAt != null)
+  const pending = all.length - sets.length
   const top = bestSet(workingSets(sets), type)
 
   const meta =
@@ -54,12 +58,12 @@ export function WorkoutEntryCard({
         : 'No sets yet'
 
   return (
-    <div>
-      <div className="flex items-center gap-[13px]">
+    <div className="rounded-control bg-surface p-3">
+      <div className="flex items-center gap-2">
         <button
           type="button"
           onClick={() => navigate(`/workout/log/${entry.exerciseId as ExerciseId}/${entry.id}`)}
-          className="flex min-h-[44px] min-w-0 flex-1 items-center gap-[13px] text-left transition-transform active:scale-[0.99]"
+          className="flex min-h-touch min-w-0 flex-1 items-center gap-[13px] text-left transition-transform active:scale-[0.99]"
         >
           <ExerciseTile
             photoId={entry.primaryPhotoId as ExercisePhotoId | null}
@@ -69,30 +73,50 @@ export function WorkoutEntryCard({
             glyphSize={20}
           />
           <div className="min-w-0 flex-1">
-            <div className="truncate text-[15px] font-semibold text-white">
+            <div className="break-words text-control font-semibold text-white">
               {entry.exerciseName}
             </div>
-            <div className="mt-[2px] truncate text-[12.5px] tnum text-muted">{meta}</div>
+            <div className="mt-1 text-caption tnum text-muted">{meta}</div>
+            {pending > 0 && (
+              <div className="mt-1 text-caption font-semibold text-accent">
+                {pending} {pending === 1 ? 'target' : 'targets'} left
+              </div>
+            )}
           </div>
         </button>
-        <div className="flex flex-none items-center gap-1">
-          <MoveBtn onClick={onMoveUp} disabled={index === 0} label="Move up">
-            <ChevronUp size={17} strokeWidth={2} />
-          </MoveBtn>
-          <MoveBtn onClick={onMoveDown} disabled={index === total - 1} label="Move down">
-            <ChevronDown size={17} strokeWidth={2} />
-          </MoveBtn>
-          <MoveBtn onClick={onRemove} disabled={false} label="Remove exercise">
-            <Trash2 size={15} strokeWidth={1.85} />
-          </MoveBtn>
-        </div>
+        {sets.length > 0 && !pending && (
+          <CheckCircle2 size={18} className="shrink-0 text-success" aria-label="Sets logged" />
+        )}
+        <button
+          type="button"
+          className="flex h-touch w-touch shrink-0 items-center justify-center rounded-control text-muted"
+          aria-label={`Options for ${entry.exerciseName}, block ${index + 1}`}
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          <Ellipsis size={22} />
+        </button>
       </div>
-      {onLinkNext && <LinkNextButton onClick={onLinkNext} />}
+      {expanded && (
+        <div className="mt-3 border-t border-divider pt-3">
+          <div className="flex items-center justify-between gap-1">
+            <MoveBtn onClick={onMoveUp} disabled={index === 0} label="Move up">
+              <ChevronUp size={17} strokeWidth={2} />
+            </MoveBtn>
+            <MoveBtn onClick={onMoveDown} disabled={index === total - 1} label="Move down">
+              <ChevronDown size={17} strokeWidth={2} />
+            </MoveBtn>
+            <MoveBtn onClick={onRemove} disabled={false} label="Remove exercise">
+              <Trash2 size={15} strokeWidth={1.85} />
+            </MoveBtn>
+          </div>
+          {onLinkNext && <LinkNextButton onClick={onLinkNext} />}
+        </div>
+      )}
     </div>
   )
 }
 
-/** 32px chevron/remove button; disabled (dimmed) at the ends of the list. */
 function MoveBtn({
   onClick,
   disabled,
@@ -110,7 +134,7 @@ function MoveBtn({
       onClick={onClick}
       disabled={disabled}
       aria-label={label}
-      className="flex h-[32px] w-[32px] items-center justify-center rounded-[10px] border border-white/10 bg-inset text-soft transition-transform active:scale-[0.95] disabled:opacity-30"
+      className="flex h-touch w-touch items-center justify-center rounded-[10px] border border-white/10 bg-inset text-soft transition-transform active:scale-[0.95] disabled:opacity-30"
     >
       {children}
     </button>
