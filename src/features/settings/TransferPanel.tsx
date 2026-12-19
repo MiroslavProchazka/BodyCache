@@ -144,9 +144,9 @@ export function TransferPanel() {
     <>
       <Overline className="mb-3">Your data</Overline>
       <p className="mb-2 text-caption text-muted">
-        Backups include exercises, plans, workouts, notes and available photos. They exclude your
-        profile, preferences, drafts and recovery phrase. JSON and CSV are readable by anyone with
-        the file.
+        Backups include gyms, machine settings, exercises, plans, workouts, notes and available
+        photos. They exclude your profile, preferences, drafts and recovery phrase. JSON and CSV are
+        readable by anyone with the file.
       </p>
       <div className="flex flex-col">
         <DataRow

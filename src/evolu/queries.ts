@@ -234,65 +234,94 @@ export const completedSetsForExercise = (exerciseId: ExerciseId) =>
       .orderBy('exerciseSet.orderIndex'),
   )
 
+const zero = 0 as typeof Evolu.NonNegativeInt.Type
+
+type QueryDb = Parameters<Parameters<typeof evolu.createQuery>[0]>[0]
+
 /**
- * One row per completed, non-deleted set across the *whole* library, carrying
- * its exercise id, owning session id/start time and every metric column. This
- * is the aggregate that replaces the N per-row `completedSetsForExercise`
- * queries the library grid and workout picker used to fire (one per card): the
- * page runs this once and `buildLastPerformanceIndex` reduces it in JS to a
- * per-exercise "last performance" summary.
- *
- * Semantics deliberately match `completedSetsForExercise` (any session status,
- * `completedAt is not null`) — *not* `finishedSessionSets` — so card labels
- * behave exactly as before, including sets from an in-progress session. Newest
- * session first, then set order.
+ * Cards only need two visits. Rank sessions, not sets, and drop empty
+ * metrics before ranking so blank sessions cannot displace useful history.
+ * Include the current workout, matching completedSetsForExercise.
  */
-export const completedSetsIndex = evolu.createQuery((db) =>
-  db
-    .selectFrom('exerciseSet')
-    .innerJoin('workoutExercise', 'workoutExercise.id', 'exerciseSet.workoutExerciseId')
-    .innerJoin('workoutSession', 'workoutSession.id', 'workoutExercise.workoutSessionId')
-    .where('exerciseSet.isDeleted', 'is', null)
-    .where('exerciseSet.completedAt', 'is not', null)
-    .where('workoutExercise.isDeleted', 'is', null)
-    .where('workoutSession.isDeleted', 'is', null)
-    .select([
-      'exerciseSet.id as id',
-      'exerciseSet.orderIndex as orderIndex',
-      'exerciseSet.weightKg as weightKg',
-      'exerciseSet.reps as reps',
-      'exerciseSet.addedWeightKg as addedWeightKg',
-      'exerciseSet.assistanceWeightKg as assistanceWeightKg',
-      'exerciseSet.durationSec as durationSec',
-      'exerciseSet.distanceMeters as distanceMeters',
-      'exerciseSet.elevationMeters as elevationMeters',
-      'exerciseSet.setType as setType',
-      'exerciseSet.rpe as rpe',
-      'workoutExercise.exerciseId as exerciseId',
-      'workoutExercise.workoutSessionId as sessionId',
-      'workoutSession.startedAt as sessionStartedAt',
-    ])
-    .orderBy('workoutSession.startedAt', 'desc')
-    .orderBy('exerciseSet.orderIndex'),
-)
+const lastVisits = (ids?: readonly ExerciseId[]) =>
+  evolu.createQuery((db) => {
+    let visits = db
+      .selectFrom('exerciseSet')
+      .innerJoin('workoutExercise', 'workoutExercise.id', 'exerciseSet.workoutExerciseId')
+      .innerJoin('workoutSession', 'workoutSession.id', 'workoutExercise.workoutSessionId')
+      .where('exerciseSet.isDeleted', 'is', null)
+      .where('exerciseSet.completedAt', 'is not', null)
+      .where('workoutExercise.isDeleted', 'is', null)
+      .where('workoutSession.isDeleted', 'is', null)
+      .select([
+        'exerciseSet.id as id',
+        'exerciseSet.orderIndex as orderIndex',
+        'exerciseSet.weightKg as weightKg',
+        'exerciseSet.reps as reps',
+        'exerciseSet.addedWeightKg as addedWeightKg',
+        'exerciseSet.assistanceWeightKg as assistanceWeightKg',
+        'exerciseSet.durationSec as durationSec',
+        'exerciseSet.distanceMeters as distanceMeters',
+        'exerciseSet.elevationMeters as elevationMeters',
+        'exerciseSet.setType as setType',
+        'exerciseSet.rpe as rpe',
+        'workoutExercise.exerciseId as exerciseId',
+        'workoutExercise.workoutSessionId as sessionId',
+        'workoutSession.startedAt as sessionStartedAt',
+      ])
+      .where('workoutSession.startedAt', 'is not', null)
+      .where((eb) =>
+        eb.or([
+          eb('exerciseSet.weightKg', '>', zero),
+          eb('exerciseSet.reps', '>', zero),
+          eb('exerciseSet.addedWeightKg', '>', zero),
+          eb('exerciseSet.assistanceWeightKg', '>', zero),
+          eb('exerciseSet.durationSec', '>', zero),
+          eb('exerciseSet.distanceMeters', '>', zero),
+          eb('exerciseSet.elevationMeters', '>', zero),
+        ]),
+      )
+      .select((eb) =>
+        eb.fn
+          .agg<number>('dense_rank')
+          .over((w) =>
+            w
+              .partitionBy('workoutExercise.exerciseId')
+              .orderBy('workoutSession.startedAt', 'desc')
+              .orderBy('workoutSession.id', 'desc'),
+          )
+          .as('visit'),
+      )
+    if (ids)
+      visits = ids.length ? visits.where('workoutExercise.exerciseId', 'in', ids) : visits.limit(0)
+    return db
+      .selectFrom(visits.as('visits'))
+      .selectAll()
+      .where('visit', '<=', 2)
+      .orderBy('sessionStartedAt', 'desc')
+      .orderBy('sessionId', 'desc')
+      .orderBy('orderIndex')
+  })
+
+export const completedSetsIndex = lastVisits()
+export const recentSetsIndex = (ids: readonly ExerciseId[]) => lastVisits(ids)
 
 /** Finished sessions, newest first (workout history). */
-export const finishedWorkoutSessions = evolu.createQuery((db) =>
+const finishedSessions = (db: QueryDb) =>
   db
     .selectFrom('workoutSession')
     .selectAll()
     .where('isDeleted', 'is', null)
     .where('status', '=', status('finished'))
-    .orderBy('startedAt', 'desc'),
-)
+    .orderBy('startedAt', 'desc')
+    .orderBy('id', 'desc')
 
-/**
- * Every completed set across all finished sessions, with its session id, body
- * part and the session's start time. One query feeds the whole History list
- * (per-session summaries, grouped in JS) and the all-time aggregate stats —
- * avoiding an N+1 query per session row.
- */
-export const finishedSessionSets = evolu.createQuery((db) =>
+export const finishedWorkoutSessions = evolu.createQuery(finishedSessions)
+export const latestFinishedWorkout = evolu.createQuery((db) => finishedSessions(db).limit(1))
+export const finishedWorkout = (id?: WorkoutSessionId) =>
+  id ? evolu.createQuery((db) => finishedSessions(db).where('id', '=', id)) : latestFinishedWorkout
+
+const finishedRows = (db: QueryDb) =>
   db
     .selectFrom('exerciseSet')
     .innerJoin('workoutExercise', 'workoutExercise.id', 'exerciseSet.workoutExerciseId')
@@ -320,8 +349,146 @@ export const finishedSessionSets = evolu.createQuery((db) =>
       'exercise.bodyPart as bodyPart',
       'workoutExercise.workoutSessionId as sessionId',
       'workoutSession.startedAt as sessionStartedAt',
-    ]),
+    ])
+
+type WindowFilter = {
+  start?: string
+  end?: string
+  exercise?: string
+  session?: WorkoutSessionId
+}
+
+const scope = (db: QueryDb, { start, end, exercise, session }: WindowFilter) => {
+  let rows = finishedRows(db)
+  if (start) rows = rows.where('workoutSession.startedAt', '>=', start as typeof Evolu.DateIso.Type)
+  if (end) rows = rows.where('workoutSession.startedAt', '<', end as typeof Evolu.DateIso.Type)
+  if (exercise) rows = rows.where('workoutExercise.exerciseId', '=', exercise as ExerciseId)
+  if (session !== undefined) rows = rows.where('workoutSession.id', '=', session)
+  return rows
+}
+
+/**
+ * History before the selected period is needed only as a record baseline.
+ * Only weighted sets earn records. Use the same tie-breaks as compareSets,
+ * including reps-first freeform sets. For a recap also retain the previous
+ * visit so bodyweight, duration and distance comparisons work independently.
+ */
+function historyWithBaseline(db: QueryDb, filter: WindowFilter) {
+  const current = scope(db, filter)
+  if (!filter.start) return current
+  const matching = current.clearSelect().select('workoutExercise.exerciseId').distinct()
+  const older = scope(db, { end: filter.start })
+    .clearSelect()
+    .where('workoutExercise.exerciseId', 'in', matching)
+    .where((eb) =>
+      eb.or([
+        eb('exerciseSet.setType', 'is', null),
+        eb('exerciseSet.setType', '!=', 'warmup' as typeof Evolu.NonEmptyString100.Type),
+      ]),
+    )
+    .where((eb) =>
+      eb.or([
+        eb('exerciseSet.weightKg', '>', zero),
+        eb('exerciseSet.reps', '>', zero),
+        eb('exerciseSet.addedWeightKg', '>', zero),
+        eb('exerciseSet.assistanceWeightKg', '>', zero),
+        eb('exerciseSet.durationSec', '>', zero),
+        eb('exerciseSet.distanceMeters', '>', zero),
+        eb('exerciseSet.elevationMeters', '>', zero),
+      ]),
+    )
+    .select('exerciseSet.id as id')
+    .select((eb) =>
+      eb.fn
+        .agg<number>('row_number')
+        .over((w) =>
+          w
+            .partitionBy('workoutExercise.exerciseId')
+            .orderBy(
+              eb
+                .case('exercise.type')
+                .when('bodyweight' as typeof Evolu.NonEmptyString100.Type)
+                .then(eb.fn.coalesce('exerciseSet.reps', eb.lit(0)))
+                .when('freeform' as typeof Evolu.NonEmptyString100.Type)
+                .then(eb.fn.coalesce('exerciseSet.reps', eb.lit(0)))
+                .when('timed' as typeof Evolu.NonEmptyString100.Type)
+                .then(eb.fn.coalesce('exerciseSet.durationSec', eb.lit(0)))
+                .when('distance' as typeof Evolu.NonEmptyString100.Type)
+                .then(eb.fn.coalesce('exerciseSet.distanceMeters', eb.lit(0)))
+                .else(eb.fn.coalesce('exerciseSet.weightKg', eb.lit(0)))
+                .end(),
+              'desc',
+            )
+            .orderBy(
+              eb
+                .case('exercise.type')
+                .when('bodyweight' as typeof Evolu.NonEmptyString100.Type)
+                .then(eb.fn.coalesce('exerciseSet.addedWeightKg', eb.lit(0)))
+                .when('freeform' as typeof Evolu.NonEmptyString100.Type)
+                .then(eb.fn.coalesce('exerciseSet.weightKg', eb.lit(0)))
+                .when('distance' as typeof Evolu.NonEmptyString100.Type)
+                .then(eb.fn.coalesce('exerciseSet.elevationMeters', eb.lit(0)))
+                .else(eb.fn.coalesce('exerciseSet.reps', eb.lit(0)))
+                .end(),
+              'desc',
+            )
+            .orderBy(eb.fn.coalesce('exerciseSet.durationSec', eb.lit(0)), 'desc')
+            .orderBy(eb.fn.coalesce('exerciseSet.distanceMeters', eb.lit(0)), 'desc')
+            .orderBy(eb.fn.coalesce('exerciseSet.elevationMeters', eb.lit(0)), 'desc'),
+        )
+        .as('best'),
+    )
+  const best = db.selectFrom(older.as('ranked')).select('id').where('best', '=', 1)
+  const prior = filter.session
+    ? db
+        .selectFrom(
+          older
+            .select((eb) =>
+              eb.fn
+                .agg<number>('dense_rank')
+                .over((w) =>
+                  w
+                    .partitionBy('workoutExercise.exerciseId')
+                    .orderBy('workoutSession.startedAt', 'desc')
+                    .orderBy('workoutSession.id', 'desc'),
+                )
+                .as('visit'),
+            )
+            .as('ranked'),
+        )
+        .select('id')
+        .where((eb) => eb.or([eb('best', '=', 1), eb('visit', '=', 1)]))
+    : best
+  return current.unionAll(finishedRows(db).where('exerciseSet.id', 'in', prior))
+}
+
+export const scopedFinishedSets = (filter: WindowFilter) =>
+  evolu.createQuery((db) => historyWithBaseline(db, filter))
+
+/** Options don't depend on the date filter, and include archived exercises. */
+export const progressExercises = evolu.createQuery((db) =>
+  finishedRows(db)
+    .clearSelect()
+    .select(['exercise.id as id', 'exercise.name as name'])
+    .distinct()
+    .orderBy('name')
+    .orderBy('id'),
 )
+
+export const progressSessions = (filter: WindowFilter) =>
+  evolu.createQuery((db) => {
+    let rows = finishedSessions(db)
+      .clearSelect()
+      .select(['id', 'startedAt', 'finishedAt', 'pausedTotalSec'])
+    if (filter.start)
+      rows = rows.where('startedAt', '>=', filter.start as typeof Evolu.DateIso.Type)
+    if (filter.end) rows = rows.where('startedAt', '<', filter.end as typeof Evolu.DateIso.Type)
+    if (filter.exercise)
+      rows = rows.where('id', 'in', scope(db, filter).clearSelect().select('workoutSession.id'))
+    return rows
+  })
+
+export const finishedSessionSets = evolu.createQuery(finishedRows)
 
 /**
  * Completed sets within a single session, joined to their exercise, with the
@@ -432,13 +599,8 @@ export const completedSetsForSession = (sessionId: WorkoutSessionId) =>
       .orderBy('workoutExercise.orderIndex'),
   )
 
-/**
- * Distinct exercises that have been performed in a finished session, each with
- * the most recent such session's start time, newest first. Rows repeat per
- * completed set; callers de-duplicate by `id` to get a recency-ordered list
- * for the Home "recent exercises" rail.
- */
-export const performedExercises = evolu.createQuery((db) =>
+// One row per exercise, newest first. The picker needs all, Today only six.
+const performed = (db: QueryDb) =>
   db
     .selectFrom('exerciseSet')
     .innerJoin('workoutExercise', 'workoutExercise.id', 'exerciseSet.workoutExerciseId')
@@ -457,10 +619,14 @@ export const performedExercises = evolu.createQuery((db) =>
       'exercise.bodyPart as bodyPart',
       'exercise.equipment as equipment',
       'exercise.primaryPhotoId as primaryPhotoId',
-      'workoutSession.startedAt as startedAt',
     ])
-    .orderBy('workoutSession.startedAt', 'desc'),
-)
+    .select((eb) => eb.fn.max('workoutSession.startedAt').as('startedAt'))
+    .groupBy('exercise.id')
+    .orderBy('startedAt', 'desc')
+    .orderBy('exercise.id')
+
+export const performedExercises = evolu.createQuery(performed)
+export const recentExercises = evolu.createQuery((db) => performed(db).limit(6))
 
 // --- Plans (routines) -----------------------------------------------------
 
@@ -468,14 +634,16 @@ export const performedExercises = evolu.createQuery((db) =>
  * Active plans for the library, newest first. Archived plans are kept (not
  * deleted) but intentionally excluded here so the picker stays uncluttered.
  */
-export const activePlans = evolu.createQuery((db) =>
+const planLibrary = (db: QueryDb) =>
   db
     .selectFrom('plan')
     .selectAll()
     .where('isDeleted', 'is', null)
     .where('status', '=', planStatusValue('active'))
-    .orderBy('createdAt', 'desc'),
-)
+    .orderBy('createdAt', 'desc')
+
+export const activePlans = evolu.createQuery(planLibrary)
+export const latestPlan = evolu.createQuery((db) => planLibrary(db).limit(1))
 
 export const archivedPlans = evolu.createQuery((db) =>
   db
@@ -558,3 +726,7 @@ export const planSetsForPlan = (planId: PlanId) =>
       ])
       .orderBy('planSet.orderIndex'),
   )
+
+export const allGyms = evolu.createQuery((db) =>
+  db.selectFrom('gym').selectAll().where('isDeleted', 'is', null).orderBy('name').orderBy('id'),
+)

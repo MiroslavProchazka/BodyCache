@@ -16,5 +16,8 @@ import type { ExerciseRow } from '@/evolu/rows'
  * to get the animated version.
  */
 export function legacyExercises(rows: readonly ExerciseRow[]): readonly ExerciseRow[] {
-  return rows.filter((e) => !e.primaryPhotoId)
+  // Preserve configured machines even if a photo was never taken.
+  return rows.filter(
+    (e) => !e.primaryPhotoId && !e.gymId && !e.seat && !e.supports && !e.rangeOfMotion,
+  )
 }

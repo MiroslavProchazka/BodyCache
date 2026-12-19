@@ -9,13 +9,15 @@ export const BACKUP_FORMAT = 'bodycache-backup' as const
 // Supersets added the nullable `supersetGroup` *column* (not a new table) to
 // workoutExercise/planExercise, which does NOT bump the version: a pre-supersets
 // v2 backup simply lacks the field and imports it as null (→ standalone).
-export const BACKUP_VERSION = 2 as const
+// v3 adds gyms and machine settings. Older files are still readable.
+export const BACKUP_VERSION = 3 as const
 
 /** A serialized table row. Values are JSON primitives (strings/numbers/null). */
 export type SerializedRow = Record<string, unknown>
 
 /** Every backed-up table, keyed by Evolu table name. */
 export interface BackupTables {
+  readonly gym: readonly SerializedRow[]
   readonly exercise: readonly SerializedRow[]
   readonly exercisePhoto: readonly SerializedRow[]
   readonly workoutSession: readonly SerializedRow[]
@@ -60,6 +62,7 @@ const OPTIONAL_TABLE_NAMES = [
 ] as const satisfies readonly (keyof BackupTables)[]
 
 export const TABLE_NAMES = [
+  'gym',
   ...REQUIRED_TABLE_NAMES,
   ...OPTIONAL_TABLE_NAMES,
 ] as const satisfies readonly (keyof BackupTables)[]
@@ -116,6 +119,9 @@ export const parseBackupFile = (text: string): ParseResult => {
     if (!Array.isArray(tables[name])) {
       return { ok: false, error: `Backup is missing the "${name}" table.` }
     }
+  }
+  if ((obj.version >= 3 || 'gym' in tables) && !Array.isArray(tables.gym)) {
+    return { ok: false, error: 'Backup is missing the "gym" table.' }
   }
   // Plan tables arrived in v2. A v2+ backup must include them — accepting a
   // v2 file that's missing them would silently drop every saved routine while

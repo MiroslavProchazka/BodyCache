@@ -7,8 +7,19 @@ const id = (n: number) => String(n).padStart(21, 'A') + 'A'
 const date = '2026-01-01T22:30:00.000Z'
 
 const tables: BackupTables = {
+  gym: [{ id: id(9), name: 'Downtown' }],
   exercise: [
-    { id: id(1), type: 'strength', name: 'Bench', primaryPhotoId: id(2), ownerId: 'ignored' },
+    {
+      id: id(1),
+      gymId: id(9),
+      seat: '2',
+      supports: '3',
+      rangeOfMotion: 'A',
+      type: 'strength',
+      name: 'Bench',
+      primaryPhotoId: id(2),
+      ownerId: 'ignored',
+    },
   ],
   exercisePhoto: [{ id: id(2), exerciseId: id(1), localUri: 'idb://a' }],
   workoutSession: [{ id: id(3), date, startedAt: date, status: 'paused', pausedTotalSec: 42 }],
@@ -48,6 +59,9 @@ describe('backup row validation', () => {
     expect(() => prepareTables({ ...tables, exercise: [] })).toThrow(/exercise missing/)
   })
 
+  it('rejects references to missing gyms', () => {
+    expect(() => prepareTables({ ...tables, gym: [] })).toThrow(/missing gym/)
+  })
   it('rejects duplicate IDs, wrong primary photos, and invalid ID encodings', () => {
     expect(() => prepareTables({ ...tables, plan: [...tables.plan, ...tables.plan] })).toThrow(
       /Duplicate/,

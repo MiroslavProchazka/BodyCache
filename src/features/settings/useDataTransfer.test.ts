@@ -25,6 +25,7 @@ vi.mock('@/evolu/queries', () => ({
   allWorkoutExercises: 'q:workoutExercise',
   allExerciseSets: 'q:exerciseSet',
   allPlans: 'q:plan',
+  allGyms: 'q:gym',
   allPlanExercises: 'q:planExercise',
   allPlanSets: 'q:planSet',
 }))
@@ -179,6 +180,7 @@ describe('importBackup', () => {
         plan: [],
         planExercise: [],
         planSet: [],
+        gym: [],
       },
       photos: [{ ref: 'idb://p1', mime: 'image/png', base64: btoa('imagedata') }],
     })
@@ -238,6 +240,30 @@ describe('importBackup', () => {
       expect.objectContaining({ onComplete: expect.any(Function) }),
     )
     expect(upsertMock).toHaveBeenCalledTimes(5)
+  })
+
+  it('merges a v2 file without removing a newer setup', async () => {
+    const file = JSON.parse(backupText())
+    file.version = 2
+    delete file.tables.gym
+    loadQueryMock.mockImplementation((q: string) =>
+      q === 'q:exercise'
+        ? [{ id: exerciseId, gymId: sessionId, seat: '5' }]
+        : (sampleTables[q] ?? []),
+    )
+    await hook().current.importBackup(new File([JSON.stringify(file)], 'v2.json'))
+    expect(upsertMock).toHaveBeenCalledWith(
+      'exercise',
+      expect.objectContaining({ gymId: sessionId, seat: '5' }),
+    )
+  })
+  it('rejects a v3 file missing gyms before a write', async () => {
+    const file = JSON.parse(backupText())
+    delete file.tables.gym
+    await expect(
+      hook().current.prepareImport(new File([JSON.stringify(file)], 'v3.json')),
+    ).rejects.toThrow(/gym/)
+    expect(upsertMock).not.toHaveBeenCalled()
   })
 
   it('rejects oversized files before reading them', async () => {

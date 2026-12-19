@@ -15,6 +15,9 @@ import * as Evolu from '@evolu/common'
 
 // --- Branded IDs ----------------------------------------------------------
 
+export const GymId = Evolu.id('Gym')
+export type GymId = typeof GymId.Type
+
 export const ExerciseId = Evolu.id('Exercise')
 export type ExerciseId = typeof ExerciseId.Type
 
@@ -44,13 +47,7 @@ export type PlanSetId = typeof PlanSetId.Type
 
 // --- Enum-like value sets -------------------------------------------------
 
-export const EXERCISE_TYPES = [
-  'strength',
-  'bodyweight',
-  'timed',
-  'distance',
-  'freeform',
-] as const
+export const EXERCISE_TYPES = ['strength', 'bodyweight', 'timed', 'distance', 'freeform'] as const
 export type ExerciseType = (typeof EXERCISE_TYPES)[number]
 
 export const BODY_PARTS = [
@@ -103,7 +100,12 @@ export type PlanStatus = (typeof PLAN_STATUSES)[number]
 // --- Schema ---------------------------------------------------------------
 
 export const Schema = {
+  gym: { id: GymId, name: Evolu.NonEmptyString100 },
   exercise: {
+    gymId: Evolu.nullOr(GymId),
+    seat: Evolu.nullOr(Evolu.NonEmptyString100),
+    supports: Evolu.nullOr(Evolu.NonEmptyString100),
+    rangeOfMotion: Evolu.nullOr(Evolu.NonEmptyString100),
     id: ExerciseId,
     name: Evolu.NonEmptyString1000,
     // Stored as NonEmptyString100; constrained to `ExerciseType` in the app layer.

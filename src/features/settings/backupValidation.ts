@@ -73,6 +73,10 @@ export const prepareTables = (source: BackupTables): BackupTables => {
   const planExercise = children(plan, tables.planExercise, 'planId')
   const referenced = new Set([...workoutExercise, ...planExercise].map((row) => row.exerciseId))
   const exercise = tables.exercise.filter((row) => !row.isDeleted || referenced.has(row.id))
+  const gyms = new Set(tables.gym.map((row) => row.id))
+  for (const row of exercise) {
+    if (row.gymId && !gyms.has(row.gymId)) throw new Error('An exercise refers to a missing gym.')
+  }
   const ids = new Set(exercise.map((e) => e.id))
   for (const id of referenced) {
     if (!ids.has(id))
@@ -91,6 +95,7 @@ export const prepareTables = (source: BackupTables): BackupTables => {
     }
   }
   return {
+    gym: tables.gym,
     exercise,
     exercisePhoto,
     workoutSession,

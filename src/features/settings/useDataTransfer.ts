@@ -7,6 +7,7 @@ import {
   allWorkoutExercises,
   allExerciseSets,
   allPlans,
+  allGyms,
   allPlanExercises,
   allPlanSets,
 } from '@/evolu/queries'
@@ -58,6 +59,7 @@ const loadTables = async () => {
     plan,
     planExercise,
     planSet,
+    gym,
   ] = await Promise.all([
     evolu.loadQuery(backupExercises),
     evolu.loadQuery(allExercisePhotos),
@@ -67,6 +69,7 @@ const loadTables = async () => {
     evolu.loadQuery(allPlans),
     evolu.loadQuery(allPlanExercises),
     evolu.loadQuery(allPlanSets),
+    evolu.loadQuery(allGyms),
   ])
   return {
     exercise,
@@ -77,6 +80,7 @@ const loadTables = async () => {
     plan,
     planExercise,
     planSet,
+    gym,
   }
 }
 
@@ -163,6 +167,18 @@ export const useDataTransfer = () => {
       const liveIds = new Set<unknown>(
         local.exercise.filter((row) => !row.isDeleted).map((row) => row.id),
       )
+      // Files from before gyms existed must not clear current machine preferences.
+      if (result.value.version < 3) {
+        const byId = new Map<unknown, (typeof local.exercise)[number]>(
+          local.exercise.map((row) => [row.id, row]),
+        )
+        for (const row of checked.exercise) {
+          const old = byId.get(row.id)
+          if (old)
+            for (const key of ['gymId', 'seat', 'supports', 'rangeOfMotion'] as const)
+              row[key] = old[key] ?? null
+        }
+      }
       const tables = {
         ...checked,
         exercise: checked.exercise.filter((row) => !row.isDeleted || !liveIds.has(row.id)),

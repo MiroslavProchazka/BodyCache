@@ -20,6 +20,7 @@ const emptyTables: BackupTables = {
   plan: [],
   planExercise: [],
   planSet: [],
+  gym: [],
 }
 
 describe('buildBackupFile', () => {
@@ -138,6 +139,7 @@ describe('countRows', () => {
         plan: [],
         planExercise: [],
         planSet: [],
+        gym: [],
       }),
     ).toBe(7)
   })

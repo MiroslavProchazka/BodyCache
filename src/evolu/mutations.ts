@@ -1,3 +1,4 @@
+import { exerciseById } from './queries'
 import { useEvolu } from './evolu'
 import type {
   BodyPart,
@@ -7,6 +8,7 @@ import type {
   ExerciseSetId,
   ExerciseType,
   Gender,
+  GymId,
   PlanExerciseId,
   PlanId,
   PlanSetId,
@@ -16,8 +18,15 @@ import type {
   WorkoutSessionId,
 } from './schema'
 
+export interface MachinePatch {
+  readonly gymId?: GymId | null
+  readonly seat?: string | null
+  readonly supports?: string | null
+  readonly rangeOfMotion?: string | null
+}
+
 /** Input for creating an exercise. */
-export interface CreateExerciseInput {
+export interface CreateExerciseInput extends MachinePatch {
   readonly name: string
   readonly type: ExerciseType
   readonly bodyPart?: BodyPart | null
@@ -26,7 +35,7 @@ export interface CreateExerciseInput {
 }
 
 /** Patch for updating an exercise (all fields optional). */
-export interface UpdateExercisePatch {
+export interface UpdateExercisePatch extends MachinePatch {
   readonly name?: string
   readonly type?: ExerciseType
   readonly bodyPart?: BodyPart | null
@@ -154,7 +163,7 @@ export interface UpdatePlanSetPatch {
  * exposed as a hook. Each returns Evolu's `Result` (`{ ok, value }` on success).
  */
 export const useBodyCacheMutations = () => {
-  const { insert, update } = useEvolu()
+  const { insert, update, loadQuery } = useEvolu()
 
   const createProfile = (input: CreateProfileInput) =>
     insert('profile', {
@@ -169,8 +178,15 @@ export const useBodyCacheMutations = () => {
   const updateProfile = (id: ProfileId, patch: UpdateProfilePatch) =>
     update('profile', { id, ...patch })
 
+  const createGym = (name: string) => insert('gym', { name })
+  const renameGym = (id: GymId, name: string) => update('gym', { id, name })
+
   const createExercise = (input: CreateExerciseInput) =>
     insert('exercise', {
+      gymId: input.gymId ?? null,
+      seat: input.seat ?? null,
+      supports: input.supports ?? null,
+      rangeOfMotion: input.rangeOfMotion ?? null,
       name: input.name,
       type: input.type,
       bodyPart: input.bodyPart ?? null,
@@ -200,6 +216,19 @@ export const useBodyCacheMutations = () => {
   /** Point an exercise at its primary photo. */
   const setPrimaryPhoto = (id: ExerciseId, primaryPhotoId: ExercisePhotoId) =>
     update('exercise', { id, primaryPhotoId })
+
+  // The cover may have changed while a catalog GIF was downloading.
+  const attachDemo = async (id: ExerciseId, stored: { ref: string; thumbnailRef: string }) => {
+    const [current] = await loadQuery(exerciseById(id))
+    if (!current) return
+    const photo = addExercisePhoto(id, {
+      localUri: stored.ref,
+      thumbnailUri: stored.thumbnailRef,
+      caption: 'Catalog demo',
+    })
+    if (!photo.ok) throw new Error('Unable to attach demo')
+    if (!current.primaryPhotoId) setPrimaryPhoto(id, photo.value.id)
+  }
 
   const startWorkoutSession = (onComplete?: () => void) => {
     const now = new Date().toISOString()
@@ -396,6 +425,9 @@ export const useBodyCacheMutations = () => {
   return {
     createProfile,
     updateProfile,
+    attachDemo,
+    createGym,
+    renameGym,
     createExercise,
     updateExercise,
     softDeleteExercise,
