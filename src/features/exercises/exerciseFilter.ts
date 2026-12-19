@@ -1,4 +1,4 @@
-import type { ExerciseRow } from '@/evolu/rows'
+import { normalizeExerciseName } from './exerciseName'
 
 /**
  * The library/picker search + body-part filter, extracted so every list shares
@@ -8,14 +8,14 @@ import type { ExerciseRow } from '@/evolu/rows'
  * of its name, body part or equipment (or the search is empty).
  */
 export const matchesExerciseFilter = (
-  exercise: ExerciseRow,
+  exercise: { name: string | null; bodyPart: string | null; equipment: string | null },
   search: string,
   part: string | null,
 ): boolean => {
   if (part && exercise.bodyPart !== part) return false
-  const q = search.trim().toLowerCase()
+  const q = normalizeExerciseName(search)
   if (!q) return true
   return [exercise.name, exercise.bodyPart, exercise.equipment]
     .filter(Boolean)
-    .some((v) => String(v).toLowerCase().includes(q))
+    .some((v) => normalizeExerciseName(String(v).replace(/_/g, ' ')).includes(q.replace(/_/g, ' ')))
 }

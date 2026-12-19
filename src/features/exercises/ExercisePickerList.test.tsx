@@ -21,6 +21,18 @@ vi.mock('@/evolu/schema', () => ({ BODY_PARTS: ['chest', 'legs'] }))
 
 vi.mock('./ExerciseTile', () => ({ ExerciseTile: () => <div data-testid="tile" /> }))
 
+const performed = vi.fn()
+const insert = vi.fn()
+const loadCatalog = vi.fn()
+vi.mock('@evolu/react', () => ({ useQuery: () => performed() }))
+vi.mock('@/evolu/queries', () => ({ performedExercises: 'performed' }))
+vi.mock('@/evolu/evolu', () => ({ useEvolu: () => ({ insert }) }))
+vi.mock('@/evolu/mutations', () => ({ useBodyCacheMutations: () => ({}) }))
+vi.mock('@/shared/units/UnitsContext', () => ({ useUnits: () => ({ unit: 'kg' }) }))
+vi.mock('./useLastPerformanceIndex', () => ({ useLastPerformanceIndex: () => new Map() }))
+vi.mock('./starterCatalog', () => ({ loadStarterCatalog: () => loadCatalog() }))
+vi.mock('./ExerciseCard', () => ({ ExerciseCard: () => null }))
+
 const makeExercise = (over: Record<string, unknown>): ExerciseRow =>
   ({
     id: 'id',
@@ -37,7 +49,106 @@ const subtitleFor = (e: ExerciseRow) => `sub-${e.name}`
 
 describe('ExercisePickerList', () => {
   afterEach(cleanup)
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => {
+    vi.clearAllMocks()
+    performed.mockReturnValue([])
+    loadCatalog.mockResolvedValue([])
+  })
+
+  it('shares search and filters across both sources, hiding normalized duplicates', async () => {
+    loadCatalog.mockResolvedValue([
+      { name: '  BENCH   press ', bodyPart: 'chest' },
+      { name: 'Incline Press', bodyPart: 'chest' },
+      { name: 'Leg Press', bodyPart: 'legs' },
+    ])
+    render(
+      <ExercisePickerList
+        exercises={[makeExercise({ id: '1' })]}
+        onPick={vi.fn()}
+        subtitleFor={subtitleFor}
+      />,
+    )
+    await screen.findByText('Leg Press')
+    expect(screen.getByText('Bench Press')).toBeTruthy()
+    expect(screen.getByText('2 available')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Chest' }))
+    await waitFor(() => expect(screen.queryByText('Leg Press')).toBeNull())
+    fireEvent.change(screen.getByPlaceholderText('Search exercises'), {
+      target: { value: 'incline' },
+    })
+    await waitFor(() => expect(screen.queryByText('Bench Press')).toBeNull())
+    expect(screen.getByText('Incline Press')).toBeTruthy()
+    expect(insert).not.toHaveBeenCalled()
+  })
+
+  it('orders local photos ahead of unlogged text-only rows and then catalog entries', async () => {
+    loadCatalog.mockResolvedValue([{ name: 'Plank', bodyPart: 'core' }])
+    render(
+      <ExercisePickerList
+        exercises={[
+          makeExercise({ id: '1' }),
+          makeExercise({ id: '2', name: 'My machine', primaryPhotoId: 'photo' }),
+        ]}
+        onPick={vi.fn()}
+      />,
+    )
+    const catalog = await screen.findByText('Plank')
+    const picture = screen.getByText('My machine')
+    const other = screen.getByText('Bench Press')
+    expect(picture.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(other.compareDocumentPosition(catalog) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('adds only the selected entry once, then picks it after commit', async () => {
+    loadCatalog.mockResolvedValue([
+      {
+        name: 'Incline Press',
+        bodyPart: 'chest',
+        type: 'strength',
+        equipment: 'barbell',
+        cues: 'Tip',
+      },
+      { name: 'Squat', bodyPart: 'legs' },
+    ])
+    insert.mockReturnValue({ ok: true, value: { id: 'saved' } })
+    const onPick = vi.fn()
+    render(<ExercisePickerList exercises={[]} onPick={onPick} />)
+    const button = await screen.findByRole('button', { name: 'Add Incline Press' })
+    fireEvent.click(button)
+    fireEvent.click(button)
+    expect(insert).toHaveBeenCalledTimes(1)
+    expect(insert).toHaveBeenCalledWith(
+      'exercise',
+      expect.objectContaining({ name: 'Incline Press', notes: null }),
+      expect.anything(),
+    )
+    expect(onPick).not.toHaveBeenCalled()
+    insert.mock.calls[0][2].onComplete()
+    expect(onPick).toHaveBeenCalledWith('saved')
+  })
+
+  it('keeps local exercises available after catalog failure and supports retry', async () => {
+    loadCatalog
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValue([{ name: 'Plank', bodyPart: 'core' }])
+    const onPick = vi.fn()
+    render(<ExercisePickerList exercises={[makeExercise({ id: '1' })]} onPick={onPick} />)
+    const retry = await screen.findByRole('button', { name: 'Retry catalog' })
+    fireEvent.click(screen.getByText('Bench Press'))
+    expect(onPick).toHaveBeenCalledWith('1')
+    fireEvent.click(retry)
+    expect(await screen.findByText('Plank')).toBeTruthy()
+  })
+
+  it('surfaces save rejection without leaving the picker', async () => {
+    loadCatalog.mockResolvedValue([{ name: 'Plank', bodyPart: 'core' }])
+    insert.mockReturnValue({ ok: false })
+    const onPick = vi.fn()
+    render(<ExercisePickerList exercises={[]} onPick={onPick} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Add Plank' }))
+    expect(await screen.findByRole('alert')).toBeTruthy()
+    expect(onPick).not.toHaveBeenCalled()
+  })
 
   it('renders each exercise with its subtitle', () => {
     render(
@@ -131,22 +242,22 @@ describe('ExercisePickerList', () => {
     expect(screen.getByText('Create new exercise')).toBeTruthy()
   })
 
-  it('renders favorites above the full exercise list', () => {
+  it('renders each favorite only once, above the rest of the library', () => {
+    performed.mockReturnValue([{ id: '2' }])
     render(
       <ExercisePickerList
         exercises={[
           makeExercise({ id: '1', name: 'Bench Press' }),
           makeExercise({ id: '2', name: 'Squat', bodyPart: 'legs' }),
         ]}
-        favorites={[makeExercise({ id: '2', name: 'Squat', bodyPart: 'legs' })]}
         onPick={vi.fn()}
         subtitleFor={subtitleFor}
       />,
     )
 
-    expect(screen.getByRole('heading', { name: 'Favorites' })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'All exercises' })).toBeTruthy()
-    expect(screen.getByRole('region', { name: 'Favorites' }).textContent).toContain('Squat')
+    expect(screen.getByRole('heading', { name: 'Previously logged' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'More from your library' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: 'Previously logged' }).textContent).toContain('Squat')
   })
 
   it('groups all favorites by body part without a maximum', () => {
@@ -158,16 +269,10 @@ describe('ExercisePickerList', () => {
       }),
     )
 
-    render(
-      <ExercisePickerList
-        exercises={favorites}
-        favorites={favorites}
-        onPick={vi.fn()}
-        subtitleFor={subtitleFor}
-      />,
-    )
+    performed.mockReturnValue(favorites)
+    render(<ExercisePickerList exercises={favorites} onPick={vi.fn()} subtitleFor={subtitleFor} />)
 
-    const section = screen.getByRole('region', { name: 'Favorites' })
+    const section = screen.getByRole('region', { name: 'Previously logged' })
     expect(Array.from(section.querySelectorAll('h3')).map((el) => el.textContent)).toEqual([
       'Chest',
       'Legs',
@@ -176,13 +281,10 @@ describe('ExercisePickerList', () => {
   })
 
   it('filters favorites with the same search and chips', async () => {
+    performed.mockReturnValue([{ id: '1' }, { id: '2' }])
     render(
       <ExercisePickerList
         exercises={[
-          makeExercise({ id: '1', name: 'Bench Press', bodyPart: 'chest' }),
-          makeExercise({ id: '2', name: 'Squat', bodyPart: 'legs' }),
-        ]}
-        favorites={[
           makeExercise({ id: '1', name: 'Bench Press', bodyPart: 'chest' }),
           makeExercise({ id: '2', name: 'Squat', bodyPart: 'legs' }),
         ]}
@@ -193,7 +295,7 @@ describe('ExercisePickerList', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Legs' }))
     await waitFor(() => {
-      const favorites = screen.getByRole('region', { name: 'Favorites' })
+      const favorites = screen.getByRole('region', { name: 'Previously logged' })
       expect(favorites.textContent).toContain('Squat')
       expect(favorites.textContent).not.toContain('Bench Press')
     })
@@ -201,6 +303,8 @@ describe('ExercisePickerList', () => {
     fireEvent.change(screen.getByPlaceholderText('Search exercises'), {
       target: { value: 'bench' },
     })
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Favorites' })).toBeNull())
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: 'Previously logged' })).toBeNull(),
+    )
   })
 })

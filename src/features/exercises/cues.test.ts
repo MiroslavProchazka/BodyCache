@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cuesFor, stepsFromNotes, GENERIC_CUES } from './cues'
+import { exerciseGuidance, stepsFromNotes, GENERIC_CUES } from './cues'
 
 describe('stepsFromNotes', () => {
   it('splits an instruction blob into one step per sentence', () => {
@@ -26,32 +26,36 @@ describe('stepsFromNotes', () => {
   })
 })
 
-describe('cuesFor', () => {
-  it('prefers the exercise notes, split into steps', () => {
-    const cues = cuesFor({
-      name: 'Assisted Parallel Close Grip Pull-up',
-      notes: 'Grip the parallel bars. Pull your chin above the bars. Lower under control.',
+describe('exerciseGuidance', () => {
+  const entry = {
+    name: 'Assisted Pull-up',
+    type: 'strength',
+    bodyPart: 'back',
+    equipment: 'machine',
+    cues: 'Grip the parallel bars. Pull up.',
+  } as const
+  it('keeps personal notes separate from catalog cues', () => {
+    const result = exerciseGuidance({ name: '  assisted   pull-up', notes: 'Seat 4' }, [entry])
+    expect(result.steps).toEqual(['Grip the parallel bars.', 'Pull up.'])
+    expect(result.personalNotes).toBe('Seat 4')
+  })
+  it('recognizes exact legacy cues but retains edited text', () => {
+    expect(
+      exerciseGuidance({ name: entry.name, notes: entry.cues }, [entry]).personalNotes,
+    ).toBeNull()
+    const edited = entry.cues + ' Seat 4'
+    expect(exerciseGuidance({ name: entry.name, notes: edited }, [entry]).personalNotes).toBe(
+      edited,
+    )
+  })
+  it('retains the curated and generic fallbacks when offline', () => {
+    expect(exerciseGuidance({ name: '  Barbell  Bench Press ' }, null).steps[0]).toMatch(
+      /lie flat/i,
+    )
+    expect(exerciseGuidance({ name: 'My machine', notes: 'Pin 4' }, null)).toEqual({
+      steps: GENERIC_CUES,
+      personalNotes: 'Pin 4',
     })
-    expect(cues).toEqual([
-      'Grip the parallel bars.',
-      'Pull your chin above the bars.',
-      'Lower under control.',
-    ])
-  })
-
-  it('falls back to curated cues when notes are absent', () => {
-    const cues = cuesFor({ name: 'Barbell Bench Press' })
-    expect(cues).toHaveLength(5)
-    expect(cues[0]).toMatch(/lie flat/i)
-    // Matching is name-normalized, so spacing/case variations still hit.
-    expect(cuesFor({ name: '  barbell   bench press ' })).toEqual(cues)
-    // Blank notes are ignored, not treated as a single empty step.
-    expect(cuesFor({ name: 'Barbell Bench Press', notes: '   ' })).toEqual(cues)
-  })
-
-  it('falls back to the generic list for user-created exercises', () => {
-    expect(cuesFor({ name: 'My Custom Machine' })).toBe(GENERIC_CUES)
-    expect(cuesFor({ name: '' })).toBe(GENERIC_CUES)
-    expect(cuesFor({})).toBe(GENERIC_CUES)
+    expect(exerciseGuidance({ name: 'constructor' }, []).steps).toBe(GENERIC_CUES)
   })
 })

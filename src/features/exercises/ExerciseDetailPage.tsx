@@ -37,7 +37,8 @@ import { SetTypeTag } from '@/features/workouts/SetTypeTag'
 import { ExerciseTile } from './ExerciseTile'
 import { BodyMap } from './BodyMap'
 import { bodyFor } from './muscleMap'
-import { cuesFor } from './cues'
+import { exerciseGuidance } from './cues'
+import { useStarterCatalog } from './useStarterCatalog'
 import { TrendBadge } from './TrendBadge'
 import { ProgressChart } from './ProgressChart'
 import { toHistorySets } from './history'
@@ -351,9 +352,31 @@ const humanizeType = (type: ExerciseType): string => type.charAt(0).toUpperCase(
 
 /** Numbered form cues for the exercise, with a "not coaching advice" note. */
 function HowTo({ exercise }: { exercise: { name?: string | null; notes?: string | null } }) {
-  const steps = cuesFor(exercise)
+  const { catalog, failed, retry } = useStarterCatalog()
+  const { steps, personalNotes } = exerciseGuidance(exercise, catalog)
+  if (!catalog && !failed)
+    return (
+      <p role="status" className="text-caption text-muted">
+        Loading form cues…
+      </p>
+    )
   return (
     <div>
+      {personalNotes && (
+        <section className="mb-5 rounded-control bg-surface p-4">
+          <h3 className="mb-2 font-semibold text-white">{failed ? 'Saved notes' : 'My notes'}</h3>
+          <p className="whitespace-pre-wrap break-words text-sm text-soft">{personalNotes}</p>
+        </section>
+      )}
+      <h3 className="mb-3 font-semibold text-white">Form cues</h3>
+      {failed && (
+        <p role="status" className="mb-2 text-caption text-muted">
+          Catalog unavailable. Showing built-in tips.{' '}
+          <button className="min-h-touch font-semibold text-accent" type="button" onClick={retry}>
+            Retry
+          </button>
+        </p>
+      )}
       <ol className="flex flex-col gap-[14px]">
         {steps.map((text, i) => (
           <li key={i} className="flex items-start gap-3">

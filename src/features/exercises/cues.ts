@@ -1,20 +1,6 @@
-/**
- * Per-exercise form cues for the exercise-detail "How to" tab. These are short,
- * general movement reminders — BodyCache is a memory aid, not a coach, so the
- * UI pairs them with a disclaimer and keeps the list to a few plain steps.
- *
- * Resolution order, most-specific first:
- *   1. The exercise's own `notes`. Starter-library adds store the dataset's
- *      detailed, exercise-specific instructions here (see `StarterLibraryPage`),
- *      so for seeded exercises this is the richest, truest "how to" we have.
- *      Split into one step per sentence.
- *   2. A hand-curated cue list keyed by the *normalized exercise name* (see
- *      `normalizeExerciseName`) — kept from the design prototype for a few
- *      common lifts.
- *   3. A generic 5-step fallback for anything else.
- *
- * Pure data + lookup — kept UI-free so it can be tested.
- */
+/** Form cues and personal notes are separate. Older imports copied catalog
+ * cues into notes. Recognize only exact matches, preserving edited text. */
+import type { StarterExercise } from './starterCatalog'
 import { normalizeExerciseName } from './exerciseName'
 
 /** Cues for seeded exercises, keyed by normalized name. */
@@ -104,19 +90,19 @@ export function stepsFromNotes(notes: string): string[] {
     .filter(Boolean)
 }
 
-/**
- * Form cues for an exercise: its own `notes` split into steps, else a curated
- * list matched by name, else the generic fallback.
- */
-export function cuesFor(ex: {
-  name?: string | null
-  notes?: string | null
-}): readonly string[] {
-  const notes = ex.notes?.trim()
-  if (notes) {
-    const steps = stepsFromNotes(notes)
-    if (steps.length > 0) return steps
-  }
-  const key = normalizeExerciseName(ex.name ?? '')
-  return CUES[key] ?? GENERIC_CUES
+export function exerciseGuidance(
+  exercise: { name?: string | null; notes?: string | null },
+  catalog: readonly StarterExercise[] | null,
+) {
+  const name = normalizeExerciseName(exercise.name ?? '')
+  const catalogCues = catalog
+    ?.find((entry) => normalizeExerciseName(entry.name) === name)
+    ?.cues?.trim()
+  const notes = exercise.notes?.trim()
+  const steps = catalogCues
+    ? stepsFromNotes(catalogCues)
+    : Object.hasOwnProperty.call(CUES, name)
+      ? CUES[name]
+      : GENERIC_CUES
+  return { steps, personalNotes: notes && notes !== catalogCues ? notes : null }
 }

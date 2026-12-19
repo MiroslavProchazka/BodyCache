@@ -10,8 +10,7 @@ import { normalizeExerciseName } from './exerciseName'
  * short form `cues`, both sourced from hasaneyldrm/exercises-dataset. When
  * present, adding the exercise streams the animation into IndexedDB via the
  * normal photo pipeline (its first frame becomes the still thumbnail) and
- * stores the cues as the exercise's notes — the user can still replace it with
- * a photo of their own machine.
+ * looks up the cues on the How to tab without overwriting personal notes.
  */
 export interface StarterExercise {
   readonly name: string
@@ -25,7 +24,7 @@ export interface StarterExercise {
    * IndexedDB via the photo pipeline on add; never bundled.
    */
   readonly animation?: string | null
-  /** Short form cues, stored as the exercise's notes on add. */
+  /** Short form cues resolved on demand in the exercise detail. */
   readonly cues?: string | null
 }
 
@@ -56,9 +55,7 @@ export interface StarterGroup {
   readonly items: readonly StarterExercise[]
 }
 
-export function groupStarterCatalog(
-  catalog: readonly StarterExercise[],
-): readonly StarterGroup[] {
+export function groupStarterCatalog(catalog: readonly StarterExercise[]): readonly StarterGroup[] {
   const order: readonly BodyPart[] = [
     'chest',
     'back',

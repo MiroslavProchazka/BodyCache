@@ -41,6 +41,11 @@ vi.mock('./ExerciseCard', () => ({
   ExerciseCard: ({ exercise }: { exercise: { name: string } }) => <div>{exercise.name}</div>,
 }))
 
+vi.mock('@/shared/units/UnitsContext', () => ({ useUnits: () => ({ unit: 'kg' }) }))
+vi.mock('./CatalogResults', () => ({
+  CatalogResults: ({ hasLocalResults }: { hasLocalResults: boolean }) =>
+    hasLocalResults ? null : <p>No exercises match.</p>,
+}))
 const makeExercise = (overrides: Record<string, unknown>): ExerciseRow =>
   ({
     id: 'exercise-id',
@@ -174,8 +179,8 @@ describe('ExerciseLibraryPage', () => {
 
     render(<ExerciseLibraryPage />)
 
-    expect(screen.queryByRole('heading', { name: 'Favorites' })).toBeNull()
-    expect(screen.queryByRole('heading', { name: 'All exercises' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Previously logged' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'More from your library' })).toBeNull()
   })
 
   it('shows logged exercises in Favorites, deduplicated and recency-ordered', () => {
@@ -191,10 +196,10 @@ describe('ExerciseLibraryPage', () => {
 
     render(<ExerciseLibraryPage />)
 
-    expect(screen.getByText('Favorites')).toBeTruthy()
-    expect(screen.getByText('All exercises')).toBeTruthy()
+    expect(screen.getByText('Previously logged')).toBeTruthy()
+    expect(screen.getByText('More from your library')).toBeTruthy()
 
-    const favorites = screen.getByRole('region', { name: 'Favorites' })
+    const favorites = screen.getByRole('region', { name: 'Previously logged' })
     expect(Array.from(favorites.querySelectorAll('h3')).map((el) => el.textContent)).toEqual([
       'Chest',
       'Legs',
@@ -205,6 +210,7 @@ describe('ExerciseLibraryPage', () => {
     // Never-logged exercise stays out of Favorites but remains in the grid.
     expect(favorites.textContent).not.toContain('Squat')
     expect(screen.getByText('Squat')).toBeTruthy()
+    expect(screen.getAllByText('Bench Press')).toHaveLength(1)
   })
 
   it('shows every logged exercise instead of capping Favorites', () => {
@@ -218,7 +224,7 @@ describe('ExerciseLibraryPage', () => {
 
     render(<ExerciseLibraryPage />)
 
-    const favorites = screen.getByRole('region', { name: 'Favorites' })
+    const favorites = screen.getByRole('region', { name: 'Previously logged' })
     expect(favorites.textContent).toContain('Exercise 14')
   })
 
@@ -235,7 +241,7 @@ describe('ExerciseLibraryPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Legs' }))
 
-    const favorites = screen.getByRole('region', { name: 'Favorites' })
+    const favorites = screen.getByRole('region', { name: 'Previously logged' })
     expect(favorites.textContent).toContain('Leg Press')
     expect(favorites.textContent).not.toContain('Bench Press')
 
@@ -244,7 +250,9 @@ describe('ExerciseLibraryPage', () => {
     })
 
     // Chest exercise doesn't match the Legs chip — the whole section hides.
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Favorites' })).toBeNull())
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: 'Previously logged' })).toBeNull(),
+    )
   })
 
   it('does not use completed-set index rows as the Favorites source', () => {
@@ -259,7 +267,7 @@ describe('ExerciseLibraryPage', () => {
 
     render(<ExerciseLibraryPage />)
 
-    const favorites = screen.getByRole('region', { name: 'Favorites' })
+    const favorites = screen.getByRole('region', { name: 'Previously logged' })
     expect(favorites.textContent).toContain('Bench Press')
     expect(favorites.textContent).not.toContain('Leg Press')
   })

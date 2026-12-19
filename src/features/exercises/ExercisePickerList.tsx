@@ -1,4 +1,21 @@
-import { memo, useMemo, useRef, useState, useTransition, type ReactNode } from 'react'
+import { useQuery } from '@evolu/react'
+import { performedExercises } from '@/evolu/queries'
+import type { ExerciseType } from '@/evolu/schema'
+import { useUnits } from '@/shared/units/UnitsContext'
+import { ExerciseCard } from './ExerciseCard'
+import { CatalogResults } from './CatalogResults'
+import { useLastPerformanceIndex } from './useLastPerformanceIndex'
+import { summaryLabel } from './lastPerformance'
+import {
+  memo,
+  useEffect,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+  type ReactNode,
+} from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { Plus } from 'lucide-react'
 import type { ExerciseRow } from '@/evolu/rows'
@@ -28,8 +45,8 @@ const GRID_ROW_ESTIMATE = 236
 interface ExercisePickerListProps {
   /** The full candidate list (already query-filtered, e.g. non-deleted). */
   exercises: readonly ExerciseRow[]
-  /** Recent/favorite exercises to pin above the full list. */
-  favorites?: readonly ExerciseRow[]
+  /** Library cards open details, picker cards also offer a direct add. */
+  library?: boolean
   /** The trailing-plus action — logs/adds the pick immediately. Keep stable. */
   onPick: (id: ExerciseId) => void
   /**
@@ -39,7 +56,7 @@ interface ExercisePickerListProps {
    */
   onOpen?: (id: ExerciseId) => void
   /** Secondary line for a row (last-performance summary, meta line, …). */
-  subtitleFor: (exercise: ExerciseRow) => string
+  subtitleFor?: (exercise: ExerciseRow) => string
   /** Optional slot rendered between the filters and the list (e.g. a "Create new" CTA). */
   header?: ReactNode
 }
@@ -52,7 +69,7 @@ interface ExercisePickerListProps {
  */
 export function ExercisePickerList({
   exercises,
-  favorites = [],
+  library = false,
   onPick,
   onOpen,
   subtitleFor,
@@ -66,13 +83,48 @@ export function ExercisePickerList({
 
   const debouncedSearch = useDebouncedValue(search)
 
-  const filtered = useMemo(
-    () => exercises.filter((e) => matchesExerciseFilter(e, debouncedSearch, part)),
-    [exercises, debouncedSearch, part],
-  )
-  const visibleFavorites = useMemo(
-    () => favorites.filter((e) => matchesExerciseFilter(e, debouncedSearch, part)),
-    [favorites, debouncedSearch, part],
+  const [localSize, setLocalSize] = useState(0)
+  const performed = useQuery(performedExercises)
+  const performance = useLastPerformanceIndex()
+  const { unit } = useUnits()
+
+  const { filtered, visibleFavorites } = useMemo(() => {
+    const matching = exercises.filter((row) => matchesExerciseFilter(row, debouncedSearch, part))
+    const remaining = new Map<string, ExerciseRow>(matching.map((row) => [row.id, row]))
+    const visibleFavorites: ExerciseRow[] = []
+    for (const row of performed) {
+      const exercise = remaining.get(row.id)
+      if (!exercise) continue
+      visibleFavorites.push(exercise)
+      remaining.delete(row.id)
+    }
+    const filtered = [...remaining.values()].sort(
+      (a, b) => Number(!!b.primaryPhotoId) - Number(!!a.primaryPhotoId),
+    )
+    return { filtered, visibleFavorites }
+  }, [exercises, performed, debouncedSearch, part])
+
+  const renderItem = useCallback(
+    (exercise: ExerciseRow) => {
+      const summary = performance.get(exercise.id)
+      if (library)
+        return <ExerciseCard key={exercise.id} exercise={exercise} summary={summary} view={view} />
+      const subtitle =
+        !summary && subtitleFor
+          ? subtitleFor(exercise)
+          : summaryLabel(summary, exercise.type as ExerciseType, unit)
+      return (
+        <PickerItem
+          key={exercise.id}
+          exercise={exercise}
+          subtitle={subtitle}
+          view={view}
+          onPick={onPick}
+          onOpen={onOpen}
+        />
+      )
+    },
+    [library, performance, view, subtitleFor, unit, onPick, onOpen],
   )
   const favoriteGroups = useMemo(() => {
     const byPart = new Map<string, ExerciseRow[]>()
@@ -108,15 +160,20 @@ export function ExercisePickerList({
             ariaLabel="Filter by body part"
           />
         </div>
-        <ViewToggle view={view} onChange={setView} />
+        {exercises.length > 0 && <ViewToggle view={view} onChange={setView} />}
       </div>
 
-      {header}
+      {header ??
+        (!exercises.length && !debouncedSearch && !part && (
+          <p className="mb-2 text-caption text-muted">
+            Your library is empty. Choose a catalog exercise to get started.
+          </p>
+        ))}
 
       {visibleFavorites.length > 0 && (
-        <section aria-label="Favorites" className="mb-[18px]">
+        <section aria-label="Previously logged" className="mb-[18px]">
           <h2 className="mb-[10px] font-display text-[17px] font-semibold tracking-tight text-white">
-            Favorites
+            Previously logged
           </h2>
           <VirtualizedExerciseGroups
             groups={favoriteGroups}
@@ -133,44 +190,40 @@ export function ExercisePickerList({
             }
             estimateHeading={(first) => (first ? 25 : 43)}
             overscan={6}
-            renderItem={(exercise) => (
-              <PickerItem
-                key={exercise.id}
-                exercise={exercise}
-                subtitle={subtitleFor(exercise)}
-                view={view}
-                onPick={onPick}
-                onOpen={onOpen}
-              />
-            )}
+            renderItem={renderItem}
             onTotalSizeChange={setFavoriteTotalSize}
           />
         </section>
       )}
 
-      {filtered.length === 0 ? (
-        <p className="py-10 text-center text-sm text-faint">
-          {exercises.length === 0
-            ? 'Your library is empty — create your first exercise.'
-            : 'No exercises match.'}
-        </p>
-      ) : (
+      {filtered.length > 0 && (
         <>
-          {visibleFavorites.length > 0 && (
-            <h2 className="mb-[10px] font-display text-[17px] font-semibold tracking-tight text-white">
-              All exercises
-            </h2>
-          )}
+          <h2 className="mb-3 font-display text-lg font-semibold text-white">
+            {visibleFavorites.length ? 'More from your library' : 'Your library'}
+          </h2>
           <VirtualizedPickerRows
             exercises={filtered}
             view={view}
-            onPick={onPick}
-            onOpen={onOpen}
-            subtitleFor={subtitleFor}
-            revision={`${view}:${visibleFavorites.length > 0 ? favoriteTotalSize : 0}`}
+            renderItem={renderItem}
+            onSize={setLocalSize}
+            revision={view + ':' + (visibleFavorites.length ? favoriteTotalSize : 0)}
           />
         </>
       )}
+      <CatalogResults
+        exercises={exercises}
+        onPick={onPick}
+        search={debouncedSearch}
+        part={part}
+        hasLocalResults={filtered.length + visibleFavorites.length > 0}
+        revision={[
+          view,
+          visibleFavorites.length ? favoriteTotalSize : 0,
+          filtered.length ? localSize : 0,
+          part,
+          debouncedSearch,
+        ].join(':')}
+      />
     </>
   )
 }
@@ -178,16 +231,14 @@ export function ExercisePickerList({
 const VirtualizedPickerRows = memo(function VirtualizedPickerRows({
   exercises,
   view,
-  onPick,
-  onOpen,
-  subtitleFor,
+  renderItem,
+  onSize,
   revision,
 }: {
   exercises: readonly ExerciseRow[]
   view: LibraryView
-  onPick: (id: ExerciseId) => void
-  onOpen?: (id: ExerciseId) => void
-  subtitleFor: (exercise: ExerciseRow) => string
+  renderItem: (exercise: ExerciseRow) => ReactNode
+  onSize: (size: number) => void
   revision: unknown
 }) {
   const listRef = useRef<HTMLDivElement>(null)
@@ -197,12 +248,15 @@ const VirtualizedPickerRows = memo(function VirtualizedPickerRows({
   const rows = useMemo(() => chunk(exercises, cols), [exercises, cols])
   const virtualizer = useVirtualizer({
     count: rows.length,
+    getItemKey: (index) => view + ':' + rows[index].map((row) => row.id).join(','),
     getScrollElement: () => scrollParent,
     estimateSize: () => (view === 'grid' ? GRID_ROW_ESTIMATE : ROW_ESTIMATE),
     overscan: 6,
     scrollMargin,
   })
 
+  const size = virtualizer.getTotalSize()
+  useEffect(() => onSize(size), [onSize, size])
   return (
     <div ref={listRef}>
       <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
@@ -224,16 +278,7 @@ const VirtualizedPickerRows = memo(function VirtualizedPickerRows({
                 view === 'grid' ? 'grid grid-cols-2 gap-x-3 gap-y-[18px] pb-[18px]' : 'pb-[10px]'
               }
             >
-              {rows[v.index].map((exercise) => (
-                <PickerItem
-                  key={exercise.id}
-                  exercise={exercise}
-                  subtitle={subtitleFor(exercise)}
-                  view={view}
-                  onPick={onPick}
-                  onOpen={onOpen}
-                />
-              ))}
+              {rows[v.index].map(renderItem)}
             </div>
           </div>
         ))}
@@ -272,35 +317,39 @@ const PickerItem = memo(function PickerItem({
     />
   )
   const plus = (
-    <span className="flex h-[34px] w-[34px] flex-none items-center justify-center rounded-full bg-neon/[0.16] text-[#8b90f7]">
+    <span className="flex h-[34px] w-[34px] flex-none items-center justify-center rounded-full bg-neon/[0.16] text-accent">
       <Plus size={18} strokeWidth={2} />
     </span>
   )
-  const name = <div className="truncate text-[15px] font-semibold text-white">{exercise.name}</div>
-  const meta = <div className="mt-[2px] truncate text-[12.5px] text-muted">{subtitle}</div>
+  const name = (
+    <div className="break-words text-control font-semibold text-white">{exercise.name}</div>
+  )
+  const meta = <div className="mt-0.5 text-caption text-muted tnum">{subtitle}</div>
 
   if (view === 'grid') {
     return (
-      <div className="relative">
+      <div className="flex min-w-0 flex-col gap-2">
         <button
           type="button"
           onClick={() => (onOpen ?? onPick)(id)}
           className="w-full text-left transition-transform active:scale-[0.99]"
         >
           {tile}
-          <div className="mt-[10px] pr-[38px]">
+          <div className="mt-2">
             {name}
             {meta}
           </div>
         </button>
-        <button
-          type="button"
-          aria-label={`Add ${exercise.name}`}
-          onClick={() => onPick(id)}
-          className="absolute bottom-0 right-0"
-        >
-          {plus}
-        </button>
+        {onOpen && (
+          <button
+            type="button"
+            aria-label={`Add ${exercise.name}`}
+            onClick={() => onPick(id)}
+            className="mt-auto flex min-h-touch items-center justify-center gap-1 rounded-control bg-surface text-control font-semibold text-accent"
+          >
+            <Plus aria-hidden="true" size={18} /> Add
+          </button>
+        )}
       </div>
     )
   }
@@ -312,7 +361,7 @@ const PickerItem = memo(function PickerItem({
         <button
           type="button"
           onClick={() => onOpen(id)}
-          className="flex min-h-[44px] min-w-0 flex-1 items-center gap-[13px] text-left transition-transform active:scale-[0.99]"
+          className="flex min-h-touch min-w-0 flex-1 items-center gap-[13px] text-left transition-transform active:scale-[0.99]"
         >
           {tile}
           <div className="min-w-0 flex-1">
@@ -320,7 +369,12 @@ const PickerItem = memo(function PickerItem({
             {meta}
           </div>
         </button>
-        <button type="button" aria-label={`Add ${exercise.name}`} onClick={() => onPick(id)}>
+        <button
+          className="grid size-touch place-items-center rounded-full"
+          type="button"
+          aria-label={`Add ${exercise.name}`}
+          onClick={() => onPick(id)}
+        >
           {plus}
         </button>
       </div>
@@ -330,7 +384,7 @@ const PickerItem = memo(function PickerItem({
     <button
       type="button"
       onClick={() => onPick(id)}
-      className="flex min-h-[44px] w-full items-center gap-[13px] text-left transition-transform active:scale-[0.99]"
+      className="flex min-h-touch w-full items-center gap-[13px] text-left transition-transform active:scale-[0.99]"
     >
       {tile}
       <div className="min-w-0 flex-1">

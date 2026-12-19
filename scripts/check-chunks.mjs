@@ -55,21 +55,27 @@ if (!manifest[CATALOG_KEY]) {
 } else if (!manifest[CATALOG_KEY].isDynamicEntry) {
   errors.push(`catalog module ${CATALOG_KEY} is not a dynamic entry (it should be code-split)`)
 }
-if (!(manifest[STARTER_KEY]?.dynamicImports ?? []).includes(CATALOG_KEY)) {
-  errors.push(
-    `StarterLibraryPage no longer dynamically imports the catalog — did the lazy loader move?`,
-  )
+// A shared loader may be factored out into a hashed chunk. Follow static
+// dependencies up to the dynamic import on each library entry point.
+function staticClosure(root) {
+  const seen = new Set()
+  const walk = (key) => {
+    if (seen.has(key) || !manifest[key]) return
+    seen.add(key)
+    for (const dep of manifest[key].imports ?? []) walk(dep)
+  }
+  walk(root)
+  return [...seen]
+}
+for (const page of [STARTER_KEY, 'src/features/exercises/ExerciseLibraryPage.tsx']) {
+  if (!staticClosure(page).some((key) => manifest[key].dynamicImports?.includes(CATALOG_KEY))) {
+    errors.push(page + ' no longer loads the catalog dynamically')
+  }
 }
 
 // 3. ExerciseDetailPage's transitive static-import closure excludes the catalog.
 const catalogFile = manifest[CATALOG_KEY]?.file
-const closure = new Set()
-const walk = (key) => {
-  if (closure.has(key) || !manifest[key]) return
-  closure.add(key)
-  for (const dep of manifest[key].imports ?? []) walk(dep)
-}
-walk(DETAIL_KEY)
+const closure = staticClosure(DETAIL_KEY)
 const detailFiles = [...closure].map((k) => manifest[k]?.file).filter(Boolean)
 if (catalogFile && detailFiles.includes(catalogFile)) {
   errors.push(`ExerciseDetailPage statically pulls in the catalog chunk (${catalogFile})`)

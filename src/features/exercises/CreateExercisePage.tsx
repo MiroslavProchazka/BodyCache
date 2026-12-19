@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Camera, Check, ChevronLeft, X } from 'lucide-react'
 import { evolu } from '@/evolu/evolu'
@@ -36,6 +36,8 @@ export function CreateExercisePage() {
   const fileRef = useRef<HTMLInputElement>(null)
 
   const [name, setName] = useState('')
+  const [notes, setNotes] = useState('')
+  const [error, setError] = useState('')
   const [bodyPart, setBodyPart] = useState<BodyPart | ''>('')
   const [equipment, setEquipment] = useState<Equipment | ''>('')
   const [photoFile, setPhotoFile] = useState<File | null>(null)
@@ -46,8 +48,14 @@ export function CreateExercisePage() {
   const goBack = () =>
     navigate(planId ? `/plans/${planId}/add-exercise` : sessionId ? '/workout/add' : '/library')
 
+  useEffect(
+    () => () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl)
+    },
+    [previewUrl],
+  )
+
   const onPickPhoto = (file: File | null) => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl)
     setPhotoFile(file)
     setPreviewUrl(file ? URL.createObjectURL(file) : null)
   }
@@ -55,26 +63,34 @@ export function CreateExercisePage() {
   const handleSubmit = async () => {
     if (!canSave) return
     setSaving(true)
+    setError('')
     try {
+      const existing = planId ? await evolu.loadQuery(planExercises(planId)) : []
+      const stored = photoFile ? await storePhoto(photoFile) : null
       const result = createExercise({
         name: name.trim(),
+        notes: notes.trim() || null,
         type: 'strength',
         bodyPart: bodyPart || null,
         equipment: equipment || null,
       })
       if (!result.ok) {
+        setError('Could not save this exercise. Check its name and notes.')
         setSaving(false)
         return
       }
       const exerciseId = result.value.id
 
-      if (photoFile) {
-        const stored = await storePhoto(photoFile)
+      if (stored) {
         const photo = addExercisePhoto(exerciseId, {
           localUri: stored.ref,
           thumbnailUri: stored.thumbnailRef,
         })
-        if (photo.ok) setPrimaryPhoto(exerciseId, photo.value.id)
+        if (!photo.ok || !setPrimaryPhoto(exerciseId, photo.value.id).ok) {
+          setError('Could not attach the photo. Try a different image.')
+          setSaving(false)
+          return
+        }
       }
 
       // From a plan: append to the plan and return to its editor. From the
@@ -82,8 +98,11 @@ export function CreateExercisePage() {
       // exercise's detail page. Navigation unmounts this page, so we don't
       // reset `saving` on the happy path.
       if (planId) {
-        const existing = await evolu.loadQuery(planExercises(planId))
-        addExerciseToPlan(planId, exerciseId, nextOrderIndex(existing))
+        if (!addExerciseToPlan(planId, exerciseId, nextOrderIndex(existing)).ok) {
+          setError('Could not add this exercise to the plan.')
+          setSaving(false)
+          return
+        }
         navigate(`/plans/${planId}/edit`, { replace: true })
         return
       }
@@ -91,6 +110,7 @@ export function CreateExercisePage() {
         replace: true,
       })
     } catch {
+      setError('Could not save. Check the photo and your storage, then try again.')
       setSaving(false)
     }
   }
@@ -99,7 +119,10 @@ export function CreateExercisePage() {
     <>
       <div className="px-gutter pb-6 pt-3.5">
         <header className="mb-[22px] flex items-center gap-3">
-          <CircleButton onClick={goBack} label="Back">
+          <CircleButton
+            onClick={goBack}
+            label={planId ? 'Back to plan' : sessionId ? 'Back to workout' : 'Back to library'}
+          >
             <ChevronLeft size={18} strokeWidth={1.75} />
           </CircleButton>
           <h1 className="font-display text-[22px] font-semibold tracking-[-0.02em] text-white">
@@ -125,7 +148,7 @@ export function CreateExercisePage() {
               type="button"
               onClick={() => onPickPhoto(null)}
               aria-label="Remove photo"
-              className="absolute right-2 top-2 rounded-full bg-black/60 p-1.5 text-white"
+              className="absolute right-2 top-2 grid size-touch place-items-center rounded-full bg-black/60 text-white"
             >
               <X size={18} />
             </button>
@@ -148,11 +171,13 @@ export function CreateExercisePage() {
         <Overline className="mb-2">Name</Overline>
         <input
           type="text"
+          maxLength={1000}
+          aria-label="Name"
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="e.g. Chest Press Machine"
           autoFocus
-          className="mb-[18px] w-full rounded-2xl bg-inset p-[14px] text-[15px] text-white placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-neon"
+          className="mb-[18px] w-full rounded-2xl bg-inset p-[14px] text-base text-white placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-neon"
         />
 
         <Overline className="mb-[10px]">Body part</Overline>
@@ -170,6 +195,22 @@ export function CreateExercisePage() {
           value={equipment}
           onChange={(v) => setEquipment((v === equipment ? '' : v) as Equipment | '')}
         />
+        <label className="mt-5 block text-caption font-semibold text-soft">
+          My notes (optional)
+          <textarea
+            maxLength={1000}
+            rows={2}
+            placeholder="Seat height, pin position…"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            className="mt-2 block w-full rounded-control bg-inset p-3 text-base font-normal text-white placeholder:text-faint"
+          />
+        </label>
+        {error && (
+          <p role="alert" className="mt-3 text-caption text-danger">
+            {error}
+          </p>
+        )}
       </div>
 
       <FloatingAction>
@@ -202,10 +243,11 @@ function SelectChips({
           <button
             key={opt}
             type="button"
+            aria-pressed={active}
             onClick={() => onChange(opt)}
             className={[
-              'rounded-full border px-[15px] py-[9px] text-[13.5px] font-semibold transition-colors',
-              active ? 'border-neon bg-neon text-white' : 'border-transparent bg-inset text-soft',
+              'min-h-touch rounded-full border px-[15px] py-[9px] text-[13.5px] font-semibold transition-colors',
+              active ? 'border-accent bg-accent text-ink' : 'border-transparent bg-inset text-soft',
             ].join(' ')}
           >
             {humanize(opt)}

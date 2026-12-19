@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useStarterCatalog } from './useStarterCatalog'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@evolu/react'
 import { useVirtualizer } from '@tanstack/react-virtual'
@@ -19,7 +20,6 @@ import { enqueueStarterMedia, type StarterMediaJob } from './starterMedia'
 import {
   flattenStarterGroups,
   groupStarterCatalog,
-  loadStarterCatalog,
   normalizeExerciseName,
   type StarterExercise,
 } from './starterCatalog'
@@ -37,21 +37,7 @@ export function StarterLibraryPage() {
   const { showToast } = useToast()
   const [saving, setSaving] = useState(false)
 
-  // The catalog is a ~739 kB generated module, so load it lazily in its own
-  // async chunk when this page mounts — it never touches any other route's
-  // parse path. `null` until it resolves (offline: the SW serves the precached
-  // chunk; a first-ever offline visit simply shows the loading state).
-  const [catalog, setCatalog] = useState<readonly StarterExercise[] | null>(null)
-  useEffect(() => {
-    let active = true
-    void loadStarterCatalog().then((c) => {
-      if (active) setCatalog(c)
-    })
-    return () => {
-      active = false
-    }
-  }, [])
-
+  const { catalog, failed, retry } = useStarterCatalog()
   const groups = useMemo(() => (catalog ? groupStarterCatalog(catalog) : []), [catalog])
 
   /** Names already in the library, normalised for matching. */
@@ -157,7 +143,7 @@ export function StarterLibraryPage() {
         type: e.type,
         bodyPart: e.bodyPart,
         equipment: e.equipment,
-        notes: e.cues ?? null,
+        notes: null,
       })
       if (result.ok && e.animation) {
         jobs.push({ exerciseId: result.value.id, animationUrl: e.animation })
@@ -201,8 +187,7 @@ export function StarterLibraryPage() {
         </header>
 
         <p className="mb-4 text-[13.5px] leading-[1.5] text-muted">
-          The full gym exercise library — each comes with a demo animation and form cues. Search for
-          what you do, tap to pick, then add. Swap in your own machine photo any time.
+          Pick exercises to save together. Demo animations download in the background when online.
         </p>
 
         <div className="mb-4">
@@ -223,7 +208,15 @@ export function StarterLibraryPage() {
           </button>
         )}
 
-        {!catalog && (
+        {failed && (
+          <div role="status" className="mb-4 rounded-control bg-surface p-3 text-caption text-soft">
+            The catalog is unavailable.{' '}
+            <button type="button" onClick={retry} className="min-h-touch text-accent font-semibold">
+              Retry catalog
+            </button>
+          </div>
+        )}
+        {!catalog && !failed && (
           <p className="mb-4 rounded-2xl bg-surface p-3 text-[13px] text-faint">
             Loading exercises…
           </p>
