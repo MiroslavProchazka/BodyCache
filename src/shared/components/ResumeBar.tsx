@@ -1,20 +1,12 @@
-import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight, Dumbbell, Pause } from 'lucide-react'
 import { useActiveWorkout } from '@/features/workouts/useActiveWorkout'
-import { activeElapsedSec, formatDurationSec } from '@/shared/utils/workoutStats'
+import { WorkoutElapsed } from '@/shared/rest/WorkoutElapsed'
 
 /** Resume is a single safe target. Discard stays on the workout screen. */
 export function ResumeBar() {
   const navigate = useNavigate()
   const session = useActiveWorkout()
-  const [now, setNow] = useState(() => new Date().toISOString())
-  const running = session?.status === 'active'
-  useEffect(() => {
-    if (!running) return
-    const t = setInterval(() => setNow(new Date().toISOString()), 1000)
-    return () => clearInterval(t)
-  }, [running])
 
   if (!session) return null
   const paused = session.status === 'paused'
@@ -31,7 +23,7 @@ export function ResumeBar() {
         <span className="min-w-0 flex-1">
           {paused ? 'Workout paused' : 'Workout in progress'}
           <span className="tnum block text-caption font-medium text-muted">
-            {formatDurationSec(activeElapsedSec(session, now))}
+            <WorkoutElapsed session={session} />
           </span>
         </span>
         <span className="flex items-center gap-1 text-accent">

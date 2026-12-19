@@ -1,9 +1,11 @@
 import { Plus, Timer, X } from 'lucide-react'
 import { formatDuration } from '@/shared/utils/units'
+import { useRestCountdown } from './useRestCountdown'
 import { useRestTimer } from './RestTimerContext'
 
 export function RestTimerBar() {
-  const { remaining, total, skip, addTime } = useRestTimer()
+  const { skip, addTime } = useRestTimer()
+  const { remaining, total } = useRestCountdown()
   if (remaining == null) return null
 
   const done = remaining === 0

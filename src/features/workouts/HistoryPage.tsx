@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@evolu/react'
 import { ChevronRight, CalendarDays, Dumbbell } from 'lucide-react'
-import { finishedWorkoutSessions, finishedSessionSets } from '@/evolu/queries'
+import { progressSessions, progressExercises, scopedFinishedSets } from '@/evolu/queries'
 import { Divider } from '@/shared/components/Divider'
 import { HeroStat } from '@/shared/components/HeroStat'
 import { Overline } from '@/shared/components/Overline'
@@ -10,11 +10,11 @@ import { MetaChip, PrChip } from '@/shared/components/Chips'
 import { formatRelativeDay, formatMonth, monthKey } from '@/shared/utils/dates'
 import { finishedDurationSec, formatDurationSec } from '@/shared/utils/workoutStats'
 import { useUnits } from '@/shared/units/UnitsContext'
+import { MuscleWorkload } from './MuscleWorkloadCard'
 import { summarizeSession } from './sessionSummary'
 import {
   activity,
   formatMetric,
-  inPeriod,
   metrics,
   metricLabels,
   performanceHistory,
@@ -31,46 +31,57 @@ export function HistoryPage() {
   const navigate = useNavigate()
   const { unit } = useUnits()
   const [params, setParams] = useSearchParams()
-  const sessions = useQuery(finishedWorkoutSessions)
-  const sets = useQuery(finishedSessionSets)
-  const history = useMemo(() => performanceHistory(sets), [sets])
-  const exercises = useMemo(() => {
-    const names = new Map<string, string>()
-    for (const row of sets)
-      if (row.exerciseId) names.set(row.exerciseId, row.exerciseName ?? 'Exercise')
-    return [...names].sort((a, b) => a[1].localeCompare(b[1]))
-  }, [sets])
   const exercise = params.get('exercise') ?? ''
-  const days = periods.find((n) => n === Number(params.get('days'))) ?? 0
+  const days = periods.find((n) => n === Number(params.get('days') ?? 28)) ?? 28
+  const now = new Date()
+  const start = days
+    ? new Date(now.getFullYear(), now.getMonth(), now.getDate() - days + 1).toISOString()
+    : undefined
+  const end = days
+    ? new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).toISOString()
+    : undefined
+  const queries = useMemo(() => {
+    const scope = { exercise, start, end }
+    return { sessions: progressSessions(scope), sets: scopedFinishedSets(scope) }
+  }, [exercise, start, end])
+  const sessions = useQuery(queries.sessions)
+  const sets = useQuery(queries.sets)
+  const exercises = useQuery(progressExercises)
+  const history = useMemo(() => performanceHistory(sets), [sets])
+  const [limit, setLimit] = useState(30)
   const filter = (key: string, value: string) => {
     const next = new URLSearchParams(params)
-    if (value && value !== '0') next.set(key, value)
+    if (value) next.set(key, value)
     else next.delete(key)
+    setLimit(30)
     setParams(next, { replace: true })
   }
-  const now = new Date()
-  const rows = sessions.flatMap((session) => {
-    if (!inPeriod(session.startedAt, days, now)) return []
-    const results = [...(history.get(session.id)?.values() ?? [])].filter(
-      (item) => !exercise || item.id === exercise,
-    )
-    if (exercise && !results.length) return []
-    const completed = results.flatMap((item) => item.sets)
-    const name = results.length === 1 ? results[0].name : summarizeSession(completed).name
-    return [
-      {
-        session,
-        name,
-        completed,
-        stats: activity(completed),
-        records: results.filter((item) => item.record),
-      },
-    ]
-  })
-  const totals = activity(rows.flatMap((row) => row.completed))
+  const rows = useMemo(
+    () =>
+      sessions.flatMap((session) => {
+        const results = [...(history.get(session.id)?.values() ?? [])].filter(
+          (item) => !exercise || item.id === exercise,
+        )
+        if (exercise && !results.length) return []
+        const completed = results.flatMap((item) => item.sets)
+        const name = results.length === 1 ? results[0].name : summarizeSession(completed).name
+        return [
+          {
+            session,
+            name,
+            completed,
+            stats: activity(completed),
+            records: results.filter((item) => item.record),
+          },
+        ]
+      }),
+    [sessions, history, exercise],
+  )
+  const completedSets = useMemo(() => rows.flatMap((row) => row.completed), [rows])
+  const totals = useMemo(() => activity(completedSets), [completedSets])
   const prCount = rows.reduce((sum, row) => sum + row.records.length, 0)
   const groups = new Map<string, typeof rows>()
-  for (const row of rows) {
+  for (const row of rows.slice(0, limit)) {
     const key = row.session.startedAt ? monthKey(row.session.startedAt) : 'unknown'
     const group = groups.get(key)
     if (group) group.push(row)
@@ -80,7 +91,7 @@ export function HistoryPage() {
   return (
     <div className="px-gutter pb-6 pt-3.5">
       <h1 className="mb-5 font-display text-3xl font-bold tracking-tight">Progress</h1>
-      {!sessions.length ? (
+      {!sessions.length && !exercises.length && !exercise ? (
         <div className="rounded-control bg-surface p-5">
           <CalendarDays className="mb-4 text-accent" aria-hidden="true" />
           <h2 className="text-lg font-semibold">No workouts yet</h2>
@@ -107,9 +118,9 @@ export function HistoryPage() {
                 className={selectClass}
               >
                 <option value="">All exercises</option>
-                {exercises.map(([id, name]) => (
+                {exercises.map(({ id, name }) => (
                   <option key={id} value={id}>
-                    {name}
+                    {name ?? 'Exercise'}
                   </option>
                 ))}
               </select>
@@ -136,7 +147,10 @@ export function HistoryPage() {
               <button
                 type="button"
                 className="min-h-touch font-semibold text-accent"
-                onClick={() => setParams({}, { replace: true })}
+                onClick={() => {
+                  setLimit(30)
+                  setParams({ days: '0' }, { replace: true })
+                }}
               >
                 Clear filters
               </button>
@@ -161,6 +175,7 @@ export function HistoryPage() {
                 }
               />
               {totals.sets > 0 && <Trend key={exercise + ':' + days} totals={totals} rows={rows} />}
+              {completedSets.length > 0 && <MuscleWorkload sets={completedSets} />}
               <h2 className="mt-7 text-xl font-bold tracking-tight">Workout history</h2>
               {[...groups].map(([key, month]) => {
                 const date = month[0].session.startedAt
@@ -212,6 +227,15 @@ export function HistoryPage() {
                   </section>
                 )
               })}
+              {rows.length > limit && (
+                <button
+                  type="button"
+                  className="mt-3 min-h-touch w-full rounded-control bg-surface font-semibold text-accent"
+                  onClick={() => setLimit((n) => n + 30)}
+                >
+                  Show older workouts ({rows.length - limit} left)
+                </button>
+              )}
             </>
           )}
         </>

@@ -33,6 +33,7 @@ const data = vi.hoisted(() => {
         id: 'run',
         exerciseId: 'run',
         exerciseName: 'Run',
+        bodyPart: 'cardio',
         exerciseType: 'distance',
         weightKg: null,
         reps: null,
@@ -42,15 +43,43 @@ const data = vi.hoisted(() => {
     ],
   }
 })
-vi.mock('@/evolu/queries', () => data)
+vi.mock('@/evolu/queries', () => ({
+  finishedWorkout: () => data.finishedWorkoutSessions,
+  progressSessions: ({ start, end }: { start?: string; end?: string }) =>
+    data.finishedWorkoutSessions.filter(
+      (session) => (!start || session.startedAt >= start) && (!end || session.startedAt < end),
+    ),
+  scopedFinishedSets: () => data.finishedSessionSets,
+  progressExercises: [
+    { id: 'press', name: 'Press' },
+    { id: 'run', name: 'Run' },
+  ],
+}))
 vi.mock('@evolu/react', () => ({ useQuery: (rows: unknown) => rows }))
 vi.mock('@/shared/units/UnitsContext', () => ({ useUnits: () => ({ unit: 'kg' }) }))
 
 describe('Progress and workout recap', () => {
   afterEach(cleanup)
-  it('keeps historical records when filtering dates, then scopes the trend and list to an exercise', () => {
+  it('starts on 28 calendar days and describes the workload without relying on colour', () => {
     render(
       <MemoryRouter>
+        <HistoryPage />
+      </MemoryRouter>,
+    )
+    expect((screen.getByLabelText('Period') as HTMLSelectElement).value).toBe('28')
+    const map = within(screen.getByRole('region', { name: 'Muscle workload' }))
+    expect(map.getByText(/1 of 2 completed working sets mapped/)).toBeTruthy()
+    expect(map.getByRole('row', { name: 'Chest 1 1' })).toBeTruthy()
+    expect(map.getByRole('row', { name: 'Triceps 0 0.4' })).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Period'), { target: { value: '0' } })
+    expect(map.getByRole('row', { name: 'Chest 2 2' })).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Exercise'), { target: { value: 'run' } })
+    expect(map.queryByRole('table')).toBeNull()
+    expect(map.getByText(/without a specific muscle target/)).toBeTruthy()
+  })
+  it('keeps historical records when filtering dates, then scopes the trend and list to an exercise', () => {
+    render(
+      <MemoryRouter initialEntries={['/?days=0']}>
         <HistoryPage />
       </MemoryRouter>,
     )

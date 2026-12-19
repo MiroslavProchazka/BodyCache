@@ -1,31 +1,31 @@
 import { useEffect, useState } from 'react'
 import { resolvePhotoUrl } from './photos'
 
-/**
- * Resolve a stored photo reference (`idb://…`) to a usable object URL,
- * revoking it on unmount / ref change to avoid leaks. Returns null until
- * resolved or when there is no photo.
- */
+/** Keep the URL valid only while its exact reference is displayed. */
 export const usePhotoUrl = (ref: string | null | undefined): string | null => {
-  const [url, setUrl] = useState<string | null>(null)
-
+  const [photo, setPhoto] = useState<{ ref: string; url: string } | null>(null)
   useEffect(() => {
-    let revoked = false
-    let created: string | null = null
-    setUrl(null)
-    void resolvePhotoUrl(ref).then((resolved) => {
-      if (revoked) {
-        if (resolved?.startsWith('blob:')) URL.revokeObjectURL(resolved)
-        return
-      }
-      created = resolved
-      setUrl(resolved)
-    })
+    if (!ref) return
+    let disposed = false
+    let url: string | null = null
+    const release = () => {
+      if (url?.startsWith('blob:')) URL.revokeObjectURL(url)
+    }
+    void resolvePhotoUrl(ref)
+      .then((resolved) => {
+        url = resolved
+        if (disposed) release()
+        else if (url) setPhoto({ ref, url })
+      })
+      .catch(() => {
+        // Storage can be blocked or unavailable. Leave the placeholder in view.
+        if (!disposed) setPhoto(null)
+      })
     return () => {
-      revoked = true
-      if (created?.startsWith('blob:')) URL.revokeObjectURL(created)
+      disposed = true
+      release()
+      setPhoto(null)
     }
   }, [ref])
-
-  return url
+  return photo && photo.ref === ref ? photo.url : null
 }

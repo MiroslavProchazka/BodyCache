@@ -1,3 +1,5 @@
+import { preparePhoto } from './photosResize'
+
 /**
  * Local image storage for BodyCache.
  *
@@ -50,25 +52,19 @@ const randomKey = (): string =>
 export interface StoredPhoto {
   /** Reference for the full-size image, e.g. `idb://abc`. Store as `localUri`. */
   readonly ref: string
-  /** Reference for the thumbnail. Store as `thumbnailUri`. */
+  /** Thumbnail reference, identical to ref when a second image is unnecessary. */
   readonly thumbnailRef: string
 }
 
-/**
- * Persist a captured/selected image. Stores the original plus a downscaled
- * thumbnail in IndexedDB and returns their reference strings.
- */
+/** Save a single optimized still and, when smaller previews are useful, a thumbnail. */
 export const storePhoto = async (file: Blob): Promise<StoredPhoto> => {
-  const key = randomKey()
-  const thumbKey = `${key}-thumb`
-  const thumbnail = await makeThumbnail(file)
-  await writePhotoBatch(
-    new Map([
-      [REF_PREFIX + key, file],
-      [REF_PREFIX + thumbKey, thumbnail],
-    ]),
-  )
-  return { ref: `${REF_PREFIX}${key}`, thumbnailRef: `${REF_PREFIX}${thumbKey}` }
+  const { main, thumbnail } = await preparePhoto(file)
+  const ref = REF_PREFIX + randomKey()
+  const thumbnailRef = thumbnail ? ref + '-thumb' : ref
+  const files = new Map([[ref, main]])
+  if (thumbnail) files.set(thumbnailRef, thumbnail)
+  await writePhotoBatch(files)
+  return { ref, thumbnailRef }
 }
 
 /** Resolve a stored reference (`idb://…`) to an object URL, or null. */
@@ -148,32 +144,8 @@ export const base64ToBlob = (base64: string, mime: string): Blob => {
 
 /** Delete a stored image and its thumbnail by their references. */
 export const deletePhoto = async (...refs: (string | null | undefined)[]): Promise<void> => {
-  for (const ref of refs) {
+  for (const ref of new Set(refs)) {
     if (!ref || !ref.startsWith(REF_PREFIX)) continue
     await tx('readwrite', (s) => s.delete(ref.slice(REF_PREFIX.length)))
-  }
-}
-
-/** Downscale an image Blob to a JPEG thumbnail (max 400px), best-effort. */
-const makeThumbnail = async (file: Blob, max = 400): Promise<Blob> => {
-  try {
-    const bitmap = await createImageBitmap(file)
-    const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height))
-    const w = Math.round(bitmap.width * scale)
-    const h = Math.round(bitmap.height * scale)
-    const canvas = document.createElement('canvas')
-    canvas.width = w
-    canvas.height = h
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return file
-    ctx.drawImage(bitmap, 0, 0, w, h)
-    bitmap.close()
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, 'image/jpeg', 0.8),
-    )
-    return blob ?? file
-  } catch {
-    // If decoding fails (e.g. unsupported format), fall back to the original.
-    return file
   }
 }

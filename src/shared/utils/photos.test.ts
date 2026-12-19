@@ -30,10 +30,9 @@ describe('storePhoto / readPhotoBlob', () => {
     expect(await back!.text()).toBe('hello')
   })
 
-  it('stores a separate thumbnail entry', async () => {
-    const { thumbnailRef } = await storePhoto(bytes('thumb-src'))
-    // createImageBitmap is unavailable here, so makeThumbnail falls back to the
-    // original blob — the point is that a thumbnail entry exists and resolves.
+  it('reuses one reference when decoding is unavailable', async () => {
+    const { ref, thumbnailRef } = await storePhoto(bytes('thumb-src'))
+    expect(thumbnailRef).toBe(ref)
     expect(await readPhotoBlob(thumbnailRef)).not.toBeNull()
   })
 })

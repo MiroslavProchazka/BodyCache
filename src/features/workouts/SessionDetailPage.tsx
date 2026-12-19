@@ -2,9 +2,9 @@ import { useMemo, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@evolu/react'
 import { ChevronLeft, RotateCcw } from 'lucide-react'
-import { sessionById, sessionSetsDetailed, finishedSessionSets } from '@/evolu/queries'
+import { sessionById, sessionSetsDetailed, scopedFinishedSets } from '@/evolu/queries'
 import { useBodyCacheMutations } from '@/evolu/mutations'
-import type { WorkoutSessionRow, SessionDetailSetRow, FinishedSessionSetRow } from '@/evolu/rows'
+import type { WorkoutSessionRow, SessionDetailSetRow } from '@/evolu/rows'
 import type { ExerciseId, WorkoutSessionId } from '@/evolu/schema'
 import { CircleButton } from '@/shared/components/CircleButton'
 import { ConfirmSheet } from '@/shared/components/ConfirmSheet'
@@ -57,7 +57,11 @@ function SessionDetailInner({ session }: { session: WorkoutSessionRow }) {
   const rows = useQuery(
     sessionSetsDetailed(session.id as WorkoutSessionId),
   ) as readonly SessionDetailSetRow[]
-  const allSets = useQuery(finishedSessionSets) as readonly FinishedSessionSetRow[]
+  const historyQuery = useMemo(
+    () => scopedFinishedSets({ session: session.id, start: session.startedAt ?? undefined }),
+    [session.id, session.startedAt],
+  )
+  const allSets = useQuery(historyQuery)
 
   const summary = summarizeSession(rows)
   const groups = groupExerciseSets(rows)

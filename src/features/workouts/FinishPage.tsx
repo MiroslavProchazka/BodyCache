@@ -2,7 +2,8 @@ import { useMemo } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery } from '@evolu/react'
 import { Check, Pencil } from 'lucide-react'
-import { finishedWorkoutSessions, finishedSessionSets } from '@/evolu/queries'
+import { finishedWorkout, scopedFinishedSets } from '@/evolu/queries'
+import type { WorkoutSessionRow } from '@/evolu/rows'
 import type { WorkoutSessionId } from '@/evolu/schema'
 import { Divider } from '@/shared/components/Divider'
 import { SectionHeader } from '@/shared/components/SectionHeader'
@@ -18,15 +19,20 @@ import { RecapHero } from './RecapHero'
 /** Recap the actual workout that was finished, even after backdating a session. */
 export function FinishPage() {
   const location = useLocation()
+  const stateId = (location.state as { sessionId?: WorkoutSessionId } | null)?.sessionId
+  const session = useQuery(finishedWorkout(stateId))[0]
+  return session ? <WorkoutRecap session={session} /> : <Navigate to="/" replace />
+}
+
+function WorkoutRecap({ session }: { session: WorkoutSessionRow }) {
   const navigate = useNavigate()
   const { unit } = useUnits()
-  const finished = useQuery(finishedWorkoutSessions)
-  const allSets = useQuery(finishedSessionSets)
-  const stateId = (location.state as { sessionId?: WorkoutSessionId } | null)?.sessionId
-  const session = stateId ? finished.find((s) => s.id === stateId) : finished[0]
+  const query = useMemo(
+    () => scopedFinishedSets({ session: session.id, start: session.startedAt ?? undefined }),
+    [session.id, session.startedAt],
+  )
+  const allSets = useQuery(query)
   const history = useMemo(() => performanceHistory(allSets), [allSets])
-
-  if (!session) return <Navigate to="/" replace />
   const exercises = [...(history.get(session.id)?.values() ?? [])].sort(
     (a, b) => (a.sets[0].exerciseOrder ?? 0) - (b.sets[0].exerciseOrder ?? 0),
   )

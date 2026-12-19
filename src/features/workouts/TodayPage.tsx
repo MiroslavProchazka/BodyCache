@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useMemo } from 'react'
 import { useUnits } from '@/shared/units/UnitsContext'
 import { useRepeatWorkout } from './useRepeatWorkout'
 import { useWorkoutStart } from './useWorkoutStart'
@@ -18,11 +18,11 @@ import {
 } from 'lucide-react'
 import {
   activeWorkoutSession,
-  activePlans,
+  latestPlan,
   completedSetsForSession,
-  finishedSessionSets,
-  finishedWorkoutSessions,
-  performedExercises,
+  scopedFinishedSets,
+  latestFinishedWorkout,
+  recentExercises,
   sessionExercises,
   userProfile,
 } from '@/evolu/queries'
@@ -50,35 +50,36 @@ import { RecentExerciseCard } from '@/features/exercises/RecentExerciseCard'
 import { useLastPerformanceIndex } from '@/features/exercises/useLastPerformanceIndex'
 import { LastWorkoutCard } from './LastWorkoutCard'
 import { WeeklyMomentumCard } from './WeeklyMomentumCard'
+import { startOfWeek } from './weeklyMomentum'
 import { muscleSplit7Days } from './weeklyStats'
 
 export function TodayPage() {
   const navigate = useNavigate()
   const start = useWorkoutStart()
   const repeat = useRepeatWorkout()
-  const plans = useQuery(activePlans)
+  const plans = useQuery(latestPlan)
   const { unit, setUnit } = useUnits()
   const active = useActiveWorkout()
   const open = useQuery(activeWorkoutSession)
-  const finished = useQuery(finishedWorkoutSessions)
-  const performed = useQuery(performedExercises)
-  const weekSets = useQuery(finishedSessionSets)
+  const finished = useQuery(latestFinishedWorkout)
+  const recent = useQuery(recentExercises)
+  const now = new Date()
+  const monday = startOfWeek(now)
+  monday.setDate(monday.getDate() - 7)
+  const startOfLastWeek = monday.toISOString()
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).toISOString()
+  const weeklyQuery = useMemo(
+    () => scopedFinishedSets({ start: startOfLastWeek, end: tomorrow }),
+    [startOfLastWeek, tomorrow],
+  )
+  const weekSets = useQuery(weeklyQuery)
   const profile = useQuery(userProfile)[0]
-  const performanceIndex = useLastPerformanceIndex()
+  const ids = useMemo(() => recent.map((row) => row.id), [recent])
+  const performanceIndex = useLastPerformanceIndex(ids)
 
   const handleStart = async () => {
     if (await start()) navigate('/workout')
   }
-
-  // De-duplicate performed rows (one per completed set) into a recency-ordered
-  // unique exercise list.
-  const seen = new Set<string>()
-  const recent = performed.filter((e) => {
-    const key = String(e.id)
-    if (seen.has(key)) return false
-    seen.add(key)
-    return true
-  })
 
   const split = muscleSplit7Days(weekSets)
   const lastSession = finished[0] as WorkoutSessionRow | undefined
@@ -263,7 +264,7 @@ export function TodayPage() {
               Recent exercises
             </SectionHeader>
             <div className="flex flex-col gap-[18px]">
-              {recent.slice(0, 6).map((ex) => (
+              {recent.map((ex) => (
                 <RecentExerciseCard
                   key={ex.id}
                   id={ex.id as ExerciseId}
@@ -281,7 +282,7 @@ export function TodayPage() {
         {weekSets.length > 0 && (
           <>
             <Divider className="my-5" />
-            <WeeklyMomentumCard />
+            <WeeklyMomentumCard sets={weekSets} />
           </>
         )}
         {split.length > 0 && (

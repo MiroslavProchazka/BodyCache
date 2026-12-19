@@ -24,7 +24,8 @@ import { HeroStat } from '@/shared/components/HeroStat'
 import { SectionHeader } from '@/shared/components/SectionHeader'
 import { MetaChip } from '@/shared/components/Chips'
 import { FloatingAction, SecondaryPill } from '@/shared/components/FloatingAction'
-import { activeElapsedSec, formatDurationSec, totalVolumeKg } from '@/shared/utils/workoutStats'
+import { WorkoutElapsed } from '@/shared/rest/WorkoutElapsed'
+import { activeElapsedSec, totalVolumeKg } from '@/shared/utils/workoutStats'
 import { formatVolume } from '@/shared/utils/units'
 import { useUnits } from '@/shared/units/UnitsContext'
 import { WorkoutEntryCard } from './WorkoutEntryCard'
@@ -68,14 +69,9 @@ function ActiveWorkoutInner({ session }: { session: WorkoutSessionRow }) {
   const entries = useQuery(sessionExercises(session.id as WorkoutSessionId)) as SessionExerciseRow[]
   const completedSets = useQuery(completedSetsForSession(session.id as WorkoutSessionId))
 
-  const [now, setNow] = useState(() => new Date().toISOString())
   const [confirm, setConfirm] = useState<
     null | { kind: 'finish' } | { kind: 'discard' } | { kind: 'remove'; entry: SessionExerciseRow }
   >(null)
-  useEffect(() => {
-    const t = setInterval(() => setNow(new Date().toISOString()), 1000)
-    return () => clearInterval(t)
-  }, [])
 
   const [drafts] = useState(() => sessionDrafts(session.id))
   const visibleDrafts = drafts.filter((d) => !d.entryId || entries.some((e) => e.id === d.entryId))
@@ -85,7 +81,6 @@ function ActiveWorkoutInner({ session }: { session: WorkoutSessionRow }) {
   // confirms a set, so exercise count alone mustn't unlock Finish.
   const canFinish = completedSets.length > 0
   const paused = session.status === 'paused'
-  const elapsedSec = activeElapsedSec(session, now)
   const volumeKg = totalVolumeKg(completedSets)
 
   const blocks = groupExercises(entries)
@@ -137,7 +132,7 @@ function ActiveWorkoutInner({ session }: { session: WorkoutSessionRow }) {
       setConfirm({ kind: 'finish' })
       return
     }
-    const result = finishWorkoutSession(session.id, elapsedSec, () => {
+    const result = finishWorkoutSession(session.id, activeElapsedSec(session), () => {
       skip()
       clearSessionDrafts(session.id)
       navigate('/workout/finish', { state: { sessionId: session.id } })
@@ -147,7 +142,7 @@ function ActiveWorkoutInner({ session }: { session: WorkoutSessionRow }) {
 
   const handlePauseToggle = () => {
     if (paused) resumeWorkoutSession(session.id)
-    else pauseWorkoutSession(session.id, elapsedSec)
+    else pauseWorkoutSession(session.id, activeElapsedSec(session))
   }
 
   const handleDiscard = () => {
@@ -225,7 +220,7 @@ function ActiveWorkoutInner({ session }: { session: WorkoutSessionRow }) {
         <section className="rounded-3xl bg-gradient-to-br from-[#292d53] to-surface p-5">
           <HeroStat
             intro={paused ? 'Paused' : 'Workout in progress'}
-            value={formatDurationSec(elapsedSec)}
+            value={<WorkoutElapsed session={session} />}
             size={42}
             chips={
               <>
