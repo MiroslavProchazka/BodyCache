@@ -5,12 +5,22 @@ import { Providers } from './app/providers'
 
 if (typeof window !== 'undefined') {
   if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
+    // A standalone PWA can stay open for days. Check again on resume,
+    // leaving activation to the browser after the last tab closes.
+    let lastCheck = 0
+    const check = () => {
+      if (!navigator.onLine || document.hidden || Date.now() - lastCheck < 60 * 60 * 1000) return
+      lastCheck = Date.now()
       navigator.serviceWorker
         .getRegistration()
         .then((registration) => registration?.update())
-        .catch(() => undefined)
-    })
+        .catch(() => {
+          lastCheck = 0
+        })
+    }
+    window.addEventListener('load', check)
+    window.addEventListener('online', check)
+    document.addEventListener('visibilitychange', check)
   }
 
   // After a new deploy, a tab with an older app shell can reference removed

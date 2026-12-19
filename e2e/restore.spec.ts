@@ -110,8 +110,51 @@ test('round trip a workout and duplicate plan blocks through clean local databas
       expect(copy[table]).toEqual(expect.arrayContaining(tables[table]))
     }
     await fresh.getByRole('link', { name: 'Progress' }).click()
+    await fresh.getByLabel('Period').selectOption({ label: 'All time' })
     await expect(fresh.getByRole('button', { name: /10m.*100 kg/ })).toBeVisible()
     await expect(fresh.getByRole('button', { name: /280 kg/ })).toBeVisible()
+  } finally {
+    await other.close()
+  }
+})
+
+test('backup moves the gym, settings and a local photo to a fresh database', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const image = await readFile('public/icon-192.png')
+  const fixture = {
+    ...sample,
+    version: 3,
+    tables: {
+      ...sample.tables,
+      gym: [{ id: id(10), name: 'North gym' }],
+      exercise: [
+        {
+          ...sample.tables.exercise[0],
+          primaryPhotoId: id(11),
+          gymId: id(10),
+          seat: '2',
+          supports: 'C',
+          rangeOfMotion: 'A',
+        },
+      ],
+      exercisePhoto: [{ id: id(11), exerciseId: id(1), localUri: 'idb://demo' }],
+    },
+    photos: [{ ref: 'idb://demo', mime: 'image/png', base64: image.toString('base64') }],
+  }
+  await restore(page, Buffer.from(JSON.stringify(fixture)), 11)
+  const original = await backup(page)
+  const other = await browser.newContext({ baseURL })
+  try {
+    const fresh = await other.newPage()
+    await openToday(fresh)
+    await restore(fresh, original, 11)
+    const restored = JSON.parse((await backup(fresh)).toString())
+    expect(restored.photos).toEqual(fixture.photos)
+    expect(restored.tables.gym).toEqual(fixture.tables.gym)
+    expect(restored.tables.exercise[0]).toMatchObject(fixture.tables.exercise[0])
   } finally {
     await other.close()
   }

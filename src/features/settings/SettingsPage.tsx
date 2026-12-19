@@ -21,6 +21,7 @@ import { formatProfileMeta, narrowGender } from '@/features/profile/profile'
 import { parseRestoreMnemonic } from './mnemonic'
 import { clearRestoreFlag, markJustRestored } from './restoreState'
 import { DataRow } from './DataRow'
+import { OfflineCard } from './OfflineCard'
 import { TransferPanel } from './TransferPanel'
 
 type SettingsConfirm =
@@ -278,6 +279,7 @@ export function SettingsPage() {
 
       {/* Device connectivity cannot confirm relay delivery. */}
       <SyncStatusCard online={online} />
+      <OfflineCard online={online} />
 
       <Divider className="mb-6" />
       {restoring && (
@@ -426,7 +428,7 @@ export function SettingsPage() {
             label={
               legacy.length > 0
                 ? `Remove ${legacy.length} exercise${legacy.length === 1 ? '' : 's'} without photos`
-                : 'All exercises have photos'
+                : 'No photo-free exercises to clean up'
             }
             loading={cleaning}
             disabled={cleaning || legacy.length === 0}
@@ -435,8 +437,8 @@ export function SettingsPage() {
           />
         </div>
         <p className="mt-[10px] text-[12px] leading-relaxed text-faint">
-          Includes your own exercises without photos and catalog entries missing a demo. Removing
-          them hides them from your library. Past workouts are kept.
+          Excludes exercises with a gym or machine settings. Includes other custom exercises without
+          photos. Removing them hides them from your library. Past workouts are kept.
         </p>
       </details>
 

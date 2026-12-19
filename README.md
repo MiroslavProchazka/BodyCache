@@ -90,11 +90,34 @@ Dev server runs on http://localhost:5173 by default.
 - **Photos stay on the device.** A phrase can recover only structured data available
   from the relay. Use a file backup to transfer available photos.
 
+## Using BodyCache at the gym
+
+- In **Library → My gyms**, create a gym, add a machine or assign an exercise.
+  Store a photo, seat position, pads and range of motion in **Machine setup**.
+  Each exercise has one setup. Create separate entries for different machines.
+- **Find by photo** compares a camera shot or file locally with up to 120 saved
+  still photos. Try the same angle and lighting. Confirm one of up to three
+  suggestions. It cannot identify a machine you have never photographed.
+- In the set editor, enable progression per exercise to suggest an extra rep or
+  a weight increment after reaching the upper rep target. The suggestion uses
+  the matching set from the previous workout. You always confirm the result.
+  The rule is a device preference. **Machine busy?** offers exercises for the
+  same body part and filters out machines assigned to other gyms.
+- **Progress** opens on the last 28 days. Choose **All time** for full history.
+  The front and back maps estimate muscle involvement from working sets.
+  They do not measure fatigue or recovery.
+- Open the app online before going offline. Check **Settings → Offline access**
+  and let downloads finish. Catalog instructions are bundled. Remote demos
+  require a connection unless previously saved. To activate a pending update,
+  finish your session, close all app windows and reopen.
+
 ## Backup and restore
 
 In Settings, **Encrypted backup** downloads a password-protected age file
-(`.bodycache`). **Back up now** downloads readable JSON. Files contain exercises,
-plans, sessions, sets, notes and available photos. They exclude the recovery
+(`.bodycache`). **Back up now** downloads readable JSON. Version 3 files contain gyms,
+machine settings, exercises, plans, sessions, sets, notes and available photos.
+Version 1 and 2 imports retain existing machine settings for matching exercises.
+Backups exclude the recovery
 phrase, profile, preferences and unsaved drafts. Keep the backup password
 separate. Losing it prevents recovery of the encrypted file.
 
