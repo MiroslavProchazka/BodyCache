@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@evolu/react'
 import { ChevronLeft, Pencil, Play } from 'lucide-react'
-import { planById, planExercises, planSetsForPlanExercise } from '@/evolu/queries'
+import { planById, planExercises, planSetsForPlanExercise, planSetsForPlan } from '@/evolu/queries'
 import { useBodyCacheMutations } from '@/evolu/mutations'
 import type { PlanExerciseRow } from '@/evolu/rows'
 import type {
@@ -15,7 +15,7 @@ import type {
 import { CircleButton } from '@/shared/components/CircleButton'
 import { ConfirmSheet } from '@/shared/components/ConfirmSheet'
 import { Divider } from '@/shared/components/Divider'
-import { HeroStat } from '@/shared/components/HeroStat'
+
 import { Overline } from '@/shared/components/Overline'
 import { ActionPill, FloatingAction } from '@/shared/components/FloatingAction'
 import { useToast } from '@/shared/components/Toast'
@@ -42,6 +42,7 @@ function PlanDetailInner({ planId }: { planId: PlanId }) {
   const [confirm, setConfirm] = useState<null | 'archive' | 'delete'>(null)
   const plan = useQuery(planById(planId))[0]
   const exercises = useQuery(planExercises(planId))
+  const targets = useQuery(planSetsForPlan(planId))
 
   if (!plan) {
     return (
@@ -101,20 +102,20 @@ function PlanDetailInner({ planId }: { planId: PlanId }) {
           </CircleButton>
         </header>
 
-        <div className="mb-4">
-          <PlanIconTile icon={plan.icon as string | null} />
-        </div>
-        <Overline className="mb-[10px]">Plan</Overline>
-        <h1 className="mb-4 font-display text-[26px] font-bold leading-[1.1] tracking-[-0.02em] text-white">
-          {plan.name}
-        </h1>
-        <HeroStat
-          value={exercises.length}
-          unit={exercises.length === 1 ? 'exercise' : 'exercises'}
-          size={44}
-        />
-
-        {plan.notes && <p className="mt-4 text-[13.5px] leading-[1.5] text-muted">{plan.notes}</p>}
+        <section className="rounded-3xl bg-gradient-to-br from-[#292d53] to-surface p-5">
+          <div className="mb-4 flex items-center gap-3">
+            <PlanIconTile icon={plan.icon} />
+            <Overline>{plan.status === 'archived' ? 'Archived plan' : 'Plan'}</Overline>
+          </div>
+          <h1 className="mb-2 break-words text-3xl font-bold tracking-tight">{plan.name}</h1>
+          <p className="text-sm font-semibold text-accent">
+            {exercises.length} {exercises.length === 1 ? 'exercise' : 'exercises'} ·{' '}
+            {targets.length} target {targets.length === 1 ? 'set' : 'sets'}
+          </p>
+          {plan.notes && (
+            <p className="mt-4 whitespace-pre-wrap break-words text-sm text-muted">{plan.notes}</p>
+          )}
+        </section>
 
         {exercises.length === 0 ? (
           <>
@@ -137,17 +138,19 @@ function PlanDetailInner({ planId }: { planId: PlanId }) {
 
         <Divider className="my-6" />
         <div className="flex gap-5">
-          <button
-            type="button"
-            onClick={handleArchive}
-            className="text-[13.5px] font-semibold text-muted active:scale-[0.99]"
-          >
-            Archive plan
-          </button>
+          {plan.status !== 'archived' && (
+            <button
+              type="button"
+              onClick={handleArchive}
+              className="min-h-touch text-control font-semibold text-muted active:scale-[0.99]"
+            >
+              Archive plan
+            </button>
+          )}
           <button
             type="button"
             onClick={handleDelete}
-            className="text-[13.5px] font-semibold text-danger active:scale-[0.99]"
+            className="min-h-touch text-control font-semibold text-danger active:scale-[0.99]"
           >
             Delete plan
           </button>
@@ -156,7 +159,7 @@ function PlanDetailInner({ planId }: { planId: PlanId }) {
 
       <FloatingAction>
         <ActionPill
-          label="Start this workout"
+          label={exercises.length ? 'Start this workout' : 'Add exercises'}
           icon={
             <Play
               size={18}
@@ -166,8 +169,7 @@ function PlanDetailInner({ planId }: { planId: PlanId }) {
               className="ml-[2px]"
             />
           }
-          onClick={handleStart}
-          className={exercises.length === 0 ? 'opacity-60 grayscale' : ''}
+          onClick={exercises.length ? handleStart : () => navigate(`/plans/${planId}/edit`)}
         />
       </FloatingAction>
       <ConfirmSheet

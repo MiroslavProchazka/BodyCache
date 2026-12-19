@@ -477,6 +477,15 @@ export const activePlans = evolu.createQuery((db) =>
     .orderBy('createdAt', 'desc'),
 )
 
+export const archivedPlans = evolu.createQuery((db) =>
+  db
+    .selectFrom('plan')
+    .selectAll()
+    .where('isDeleted', 'is', null)
+    .where('status', '=', planStatusValue('archived'))
+    .orderBy('updatedAt', 'desc'),
+)
+
 /** A single plan by id (any status, non-deleted). */
 export const planById = (id: PlanId) =>
   evolu.createQuery((db) =>
