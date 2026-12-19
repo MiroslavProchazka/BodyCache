@@ -30,8 +30,7 @@ export function FinishPage() {
   const location = useLocation()
   const finished = useQuery(finishedWorkoutSessions)
   const stateId = (location.state as { sessionId?: WorkoutSessionId } | null)?.sessionId
-  const session =
-    (stateId && finished.find((s) => String(s.id) === String(stateId))) || finished[0]
+  const session = (stateId && finished.find((s) => String(s.id) === String(stateId))) || finished[0]
 
   if (!session) return <Navigate to="/" replace />
   return <FinishInner session={session as WorkoutSessionRow} />
@@ -58,8 +57,8 @@ function FinishInner({ session }: { session: WorkoutSessionRow }) {
 
   return (
     <>
-      <div className="px-[22px] pb-[130px] pt-[24px]">
-        <div className="mb-[14px] text-[11px] font-semibold uppercase tracking-[0.09em] text-[#8b90f7]">
+      <div className="px-gutter py-6">
+        <div className="mb-[14px] text-[11px] font-semibold uppercase tracking-[0.09em] text-accent">
           Workout complete
         </div>
 
@@ -72,8 +71,12 @@ function FinishInner({ session }: { session: WorkoutSessionRow }) {
               <MetaChip icon={<Dumbbell size={13} strokeWidth={2} />}>
                 {summary.exerciseCount} {summary.exerciseCount === 1 ? 'exercise' : 'exercises'}
               </MetaChip>
-              {duration && <MetaChip icon={<Clock size={13} strokeWidth={2} />}>{duration}</MetaChip>}
-              {prs.length > 0 && <PrChip>{`${prs.length} PR${prs.length === 1 ? '' : 's'}`}</PrChip>}
+              {duration && (
+                <MetaChip icon={<Clock size={13} strokeWidth={2} />}>{duration}</MetaChip>
+              )}
+              {prs.length > 0 && (
+                <PrChip>{`${prs.length} PR${prs.length === 1 ? '' : 's'}`}</PrChip>
+              )}
             </>
           }
         />

@@ -129,7 +129,7 @@ export function ExerciseLibraryPage() {
 
   return (
     <>
-      <div className="px-[22px] pb-[130px] pt-[14px]">
+      <div className="px-gutter pb-6 pt-3.5">
         <header className="mb-[18px] flex items-center justify-between">
           <h1 className="font-display text-[24px] font-semibold tracking-[-0.02em] text-white">
             Exercises
@@ -166,7 +166,7 @@ export function ExerciseLibraryPage() {
 
         {!hasAny ? (
           <div className="flex flex-col items-center gap-3 px-6 py-16 text-center">
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-inset text-[#8b90f7]">
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-inset text-accent">
               <Dumbbell size={28} strokeWidth={1.75} />
             </div>
             <h2 className="font-display text-lg font-semibold text-white">No exercises yet</h2>

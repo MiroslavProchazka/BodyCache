@@ -14,7 +14,11 @@ export function ViewToggle({
   onChange: (view: ViewMode) => void
 }) {
   return (
-    <div className="flex flex-none items-center gap-1 rounded-full bg-inset p-1" role="group" aria-label="View">
+    <div
+      className="flex flex-none items-center rounded-control bg-inset"
+      role="group"
+      aria-label="View"
+    >
       <Btn label="Grid view" active={view === 'grid'} onClick={() => onChange('grid')}>
         <LayoutGrid size={17} strokeWidth={2} />
       </Btn>
@@ -43,8 +47,8 @@ function Btn({
       aria-label={label}
       aria-pressed={active}
       className={[
-        'flex h-8 w-9 items-center justify-center rounded-full transition-colors',
-        active ? 'bg-neon text-white' : 'text-muted',
+        'flex h-touch w-touch items-center justify-center rounded-control transition-colors',
+        active ? 'bg-accent text-ink' : 'text-muted',
       ].join(' ')}
     >
       {children}

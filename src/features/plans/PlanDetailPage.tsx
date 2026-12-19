@@ -50,7 +50,7 @@ function PlanDetailInner({ planId }: { planId: PlanId }) {
         <button
           type="button"
           onClick={() => navigate('/plans')}
-          className="mt-3 font-semibold text-[#8b90f7]"
+          className="mt-3 font-semibold text-accent"
         >
           Back to plans
         </button>
@@ -91,7 +91,7 @@ function PlanDetailInner({ planId }: { planId: PlanId }) {
 
   return (
     <>
-      <div className="px-[22px] pb-[150px] pt-[14px]">
+      <div className="px-gutter pb-6 pt-3.5">
         <header className="mb-[22px] flex items-center justify-between">
           <CircleButton onClick={() => navigate('/plans')} label="Back">
             <ChevronLeft size={18} strokeWidth={1.75} />
@@ -147,7 +147,7 @@ function PlanDetailInner({ planId }: { planId: PlanId }) {
           <button
             type="button"
             onClick={handleDelete}
-            className="text-[13.5px] font-semibold text-[#fa757e] active:scale-[0.99]"
+            className="text-[13.5px] font-semibold text-danger active:scale-[0.99]"
           >
             Delete plan
           </button>

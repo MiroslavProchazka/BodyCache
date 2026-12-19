@@ -1,45 +1,26 @@
-import type { ReactNode } from 'react'
+import { useContext, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { ActionSlot } from './actionSlot'
 
 interface FloatingActionProps {
   children: ReactNode
-  /**
-   * Tab-root screens sit the pill above the BottomNav (84px); sub-screens pin
-   * it to the very bottom (SPEC §5.4).
-   */
+  /** @deprecated AppShell positions actions above navigation automatically. */
   raised?: boolean
   className?: string
 }
 
-/**
- * Fixed floating action area (SPEC §5.4) — replaces `StickyAction`. A black
- * fade lets content scroll under one or two pills (`ActionPill` primary +
- * `SecondaryPill` ghost). Centered to the app's max width. Consumers must clear
- * `pb-[130px]` under it so nothing hides behind the pill.
- */
-export function FloatingAction({ children, raised = false, className = '' }: FloatingActionProps) {
-  return (
-    <div
-      className={['pointer-events-none fixed inset-x-0 z-20', raised ? 'bottom-[84px]' : 'bottom-0']
-        .join(' ')}
-    >
-      <div
-        className={[
-          'mx-auto flex max-w-md gap-[10px] bg-gradient-to-t from-black via-black/55 to-transparent px-[22px] pt-[28px]',
-          raised ? 'pb-[14px]' : 'pb-[22px]',
-          className,
-        ].join(' ')}
-      >
-        {children}
-      </div>
-    </div>
-  )
+/** The route owns its controls. The shell owns placement and safe-area space. */
+export function FloatingAction({ children, className = '' }: FloatingActionProps) {
+  const slot = useContext(ActionSlot)
+  const row = <div className={['flex gap-2 px-gutter py-2', className].join(' ')}>{children}</div>
+  return slot ? createPortal(row, slot) : row
 }
 
 interface ActionPillProps {
   label: string
   /** Optional second line, e.g. "3 exercises · 12:34". */
   sublabel?: ReactNode
-  /** Trailing Lucide glyph, rendered inside a black circle. */
+  /** Trailing Lucide glyph, rendered inside a dark circle. */
   icon: ReactNode
   onClick: () => void
   ariaLabel?: string
@@ -47,8 +28,8 @@ interface ActionPillProps {
 }
 
 /**
- * The primary gradient action pill: label (+ optional sublabel) on the left, a
- * black icon circle on the right. The one place the cobalt gradient lives.
+ * The primary page action: label (+ optional sublabel) on the left, a
+ * dark icon circle on the right.
  */
 export function ActionPill({
   label,
@@ -64,24 +45,24 @@ export function ActionPill({
       onClick={onClick}
       aria-label={ariaLabel ?? label}
       className={[
-        'pointer-events-auto flex flex-1 items-center justify-between rounded-full bg-gradient-to-br from-neon to-brand py-2 pl-6 pr-2 shadow-pill transition-transform active:scale-[0.985]',
+        'flex min-h-touch min-w-0 flex-1 items-center justify-between gap-2 rounded-control bg-accent py-2 pl-5 pr-2 text-ink transition-transform active:scale-[0.985]',
         className,
       ].join(' ')}
     >
-      <span className="flex flex-col text-left">
+      <span className="flex min-w-0 flex-col break-words text-left">
         <span
           className={[
-            'font-display font-bold leading-[1.15] tracking-[-0.01em] text-white',
+            'font-display font-bold leading-[1.15] tracking-[-0.01em] text-ink',
             sublabel != null ? 'text-[16px]' : 'text-[17px]',
           ].join(' ')}
         >
           {label}
         </span>
         {sublabel != null && (
-          <span className="tnum text-[12px] font-semibold text-white/70">{sublabel}</span>
+          <span className="tnum text-caption font-semibold text-ink/80">{sublabel}</span>
         )}
       </span>
-      <span className="flex h-11 w-11 flex-none items-center justify-center rounded-full bg-ink text-[#8b90f7]">
+      <span className="flex h-11 w-11 flex-none items-center justify-center rounded-full bg-ink text-accent">
         {icon}
       </span>
     </button>
@@ -114,7 +95,7 @@ export function SecondaryPill({
       onClick={onClick}
       aria-label={ariaLabel ?? label}
       className={[
-        'pointer-events-auto flex flex-1 items-center justify-center gap-2 rounded-full border border-white/10 bg-surface py-[17px] text-[14.5px] font-semibold text-soft transition-transform active:scale-[0.985]',
+        'flex min-h-touch flex-1 items-center justify-center gap-2 rounded-control border border-divider bg-surface py-3 text-control font-semibold text-soft transition-transform active:scale-[0.985]',
         className,
       ].join(' ')}
     >

@@ -41,7 +41,7 @@ export function ProfilePage() {
         <button
           type="button"
           onClick={() => navigate('/settings/avatar')}
-          className="flex-none text-[13px] font-semibold text-[#8b90f7]"
+          className="flex-none text-[13px] font-semibold text-accent"
         >
           Avatar
         </button>

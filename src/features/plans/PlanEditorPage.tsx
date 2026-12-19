@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@evolu/react'
-import { Check, Plus } from 'lucide-react'
+import { Check, ClipboardList, Plus } from 'lucide-react'
 import { planById, planExercises } from '@/evolu/queries'
 import { useBodyCacheMutations } from '@/evolu/mutations'
 import type { PlanExerciseRow } from '@/evolu/rows'
@@ -12,8 +12,15 @@ import { Overline } from '@/shared/components/Overline'
 import { SupersetGroup } from '@/features/workouts/SupersetGroup'
 import { groupExercises, newSupersetKey, supersetLabel } from '@/features/workouts/supersets'
 import { PlanExerciseEditor } from './PlanExerciseEditor'
-import { ClipboardList } from 'lucide-react'
 import { PLAN_ICON_PRESETS } from './planIcon'
+
+const iconNames: Record<(typeof PLAN_ICON_PRESETS)[number], string> = {
+  '💪': 'Flexed biceps',
+  '🏋️': 'Weightlifting',
+  '🦵': 'Leg',
+  '🔥': 'Fire',
+  '🏃': 'Running',
+}
 
 /** Build / edit a plan: name, notes, ordered exercises and their target sets. */
 export function PlanEditorPage() {
@@ -51,7 +58,7 @@ function PlanEditorInner({ planId }: { planId: PlanId }) {
         <button
           type="button"
           onClick={() => navigate('/plans')}
-          className="mt-3 font-semibold text-[#8b90f7]"
+          className="mt-3 font-semibold text-accent"
         >
           Back to plans
         </button>
@@ -117,38 +124,45 @@ function PlanEditorInner({ planId }: { planId: PlanId }) {
 
   return (
     <>
-      <div className="px-[22px] pb-[150px] pt-[14px]">
+      <div className="px-gutter pb-6 pt-[14px]">
         <h1 className="mb-5 font-display text-[24px] font-semibold tracking-[-0.02em] text-white">
           Edit plan
         </h1>
 
         <Overline className="mb-2">Name</Overline>
         <input
+          aria-label="Name"
           value={name}
           onChange={(e) => setName(e.target.value)}
           onBlur={commitName}
           placeholder="e.g. Leg Day"
-          className="mb-4 w-full rounded-[14px] bg-inset px-4 py-[13px] text-[16px] font-semibold text-white placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-neon"
+          className="mb-4 w-full rounded-control bg-inset px-4 py-[13px] text-[16px] font-semibold text-white placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-accent"
         />
 
         <Overline className="mb-2">Notes (optional)</Overline>
         <textarea
+          aria-label="Notes (optional)"
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
           onBlur={commitNotes}
           rows={2}
           placeholder="Focus, cues, anything to remember"
-          className="mb-6 w-full resize-none rounded-[14px] bg-inset px-4 py-[12px] text-[14px] leading-relaxed text-soft placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-neon"
+          className="mb-6 w-full resize-none rounded-control bg-inset px-4 py-[12px] text-base leading-relaxed text-soft placeholder:text-faint focus:outline-none focus:ring-2 focus:ring-accent"
         />
 
         <Overline className="mb-[10px]">Icon</Overline>
-        <div className="mb-6 flex flex-wrap gap-2">
-          <IconChoice selected={currentIcon == null} onClick={() => chooseIcon(null)}>
-            <ClipboardList size={20} strokeWidth={1.75} className="text-[#8b90f7]" />
+        <div role="group" aria-label="Plan icon" className="mb-6 flex flex-wrap gap-2">
+          <IconChoice
+            label="Clipboard"
+            selected={currentIcon == null}
+            onClick={() => chooseIcon(null)}
+          >
+            <ClipboardList size={20} strokeWidth={1.75} className="text-accent" />
           </IconChoice>
           {PLAN_ICON_PRESETS.map((emoji) => (
             <IconChoice
               key={emoji}
+              label={iconNames[emoji]}
               selected={currentIcon === emoji}
               onClick={() => chooseIcon(emoji)}
             >
@@ -216,12 +230,12 @@ function PlanEditorInner({ planId }: { planId: PlanId }) {
         <button
           type="button"
           onClick={() => navigate(`/plans/${planId}/add-exercise`)}
-          className="mt-[18px] flex min-h-[44px] w-full items-center gap-[13px] text-left transition-transform active:scale-[0.99]"
+          className="mt-[18px] flex min-h-touch w-full items-center gap-[13px] text-left transition-transform active:scale-[0.99]"
         >
-          <span className="flex h-[42px] w-[42px] flex-none items-center justify-center rounded-[14px] border border-dashed border-white/[0.22] text-[#8b90f7]">
+          <span className="flex h-[42px] w-[42px] flex-none items-center justify-center rounded-control border border-dashed border-white/[0.22] text-accent">
             <Plus size={20} strokeWidth={2} />
           </span>
-          <span className="text-[14.5px] font-semibold text-[#8b90f7]">Add exercise</span>
+          <span className="text-[14.5px] font-semibold text-accent">Add exercise</span>
         </button>
       </div>
 
@@ -244,12 +258,13 @@ function PlanEditorInner({ planId }: { planId: PlanId }) {
   )
 }
 
-/** A 46px icon quick-pick tile; selected gets an accent tint + neon border. */
 function IconChoice({
+  label,
   selected,
   onClick,
   children,
 }: {
+  label: string
   selected: boolean
   onClick: () => void
   children: React.ReactNode
@@ -258,11 +273,12 @@ function IconChoice({
     <button
       type="button"
       onClick={onClick}
+      aria-label={label}
       aria-pressed={selected}
       className={[
-        'flex h-[46px] w-[46px] flex-none items-center justify-center rounded-[14px] transition-colors active:scale-[0.96]',
+        'flex h-touch w-touch flex-none items-center justify-center rounded-control transition-colors active:scale-[0.96]',
         selected
-          ? 'border-[1.5px] border-neon bg-neon/[0.16]'
+          ? 'border-[1.5px] border-accent bg-accent/15'
           : 'border border-white/[0.08] bg-surface',
       ].join(' ')}
     >
@@ -287,12 +303,11 @@ function EmojiInputChoice({
   return (
     <label
       className={[
-        'flex h-[46px] w-[46px] flex-none cursor-text items-center justify-center rounded-[14px] transition-colors active:scale-[0.96]',
+        'relative flex h-touch w-touch flex-none cursor-text focus-within:ring-2 focus-within:ring-accent items-center justify-center rounded-control transition-colors active:scale-[0.96]',
         selected
-          ? 'border-[1.5px] border-neon bg-neon/[0.16]'
+          ? 'border-[1.5px] border-accent bg-accent/15'
           : 'border-[1.5px] border-dashed border-white/[0.22]',
       ].join(' ')}
-      aria-label="Pick any emoji"
     >
       {selected && value ? (
         <span className="text-[20px] leading-none" aria-hidden="true">
@@ -312,8 +327,8 @@ function EmojiInputChoice({
           const last = glyphs[glyphs.length - 1]
           if (last) onPick(last)
         }}
-        className="h-0 w-0 opacity-0"
-        aria-hidden="true"
+        className="absolute inset-0 h-full w-full text-base opacity-0"
+        aria-label="Pick any emoji"
       />
     </label>
   )

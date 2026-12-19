@@ -30,7 +30,7 @@ export function EditSessionPage() {
         <button
           type="button"
           onClick={() => navigate('/history')}
-          className="mt-3 font-semibold text-[#8b90f7]"
+          className="mt-3 font-semibold text-accent"
         >
           Back to history
         </button>
@@ -117,7 +117,7 @@ function EditSessionInner({ session }: { session: WorkoutSessionRow }) {
 
   return (
     <>
-      <div className="px-[22px] pb-[150px] pt-[14px]">
+      <div className="px-gutter pb-6 pt-3.5">
         <header className="mb-[22px] flex items-center gap-3">
           <CircleButton onClick={() => navigate(`/history/${sessionId}`)} label="Back">
             <ChevronLeft size={18} strokeWidth={1.75} />
@@ -188,10 +188,10 @@ function EditSessionInner({ session }: { session: WorkoutSessionRow }) {
           onClick={() => navigate(`/history/${sessionId}/add-exercise`)}
           className="mt-[18px] flex min-h-[44px] w-full items-center gap-[13px] text-left transition-transform active:scale-[0.99]"
         >
-          <span className="flex h-[42px] w-[42px] flex-none items-center justify-center rounded-[14px] border border-dashed border-white/[0.22] text-[#8b90f7]">
+          <span className="flex h-[42px] w-[42px] flex-none items-center justify-center rounded-[14px] border border-dashed border-white/[0.22] text-accent">
             <Plus size={20} strokeWidth={2} />
           </span>
-          <span className="text-[14.5px] font-semibold text-[#8b90f7]">Add exercise</span>
+          <span className="text-[14.5px] font-semibold text-accent">Add exercise</span>
         </button>
       </div>
 

@@ -4,7 +4,7 @@ import { Overline } from './Overline'
 interface SectionHeaderProps {
   /** Overline label, e.g. "LAST WORKOUT · YESTERDAY". */
   children: ReactNode
-  /** Optional trailing action (13px accent text button). */
+  /** Optional trailing action (accent text button). */
   action?: { label: string; onClick: () => void }
   className?: string
 }
@@ -21,7 +21,7 @@ export function SectionHeader({ children, action, className = '' }: SectionHeade
         <button
           type="button"
           onClick={action.onClick}
-          className="text-[13px] font-semibold text-[#8b90f7]"
+          className="min-h-touch min-w-touch text-control font-semibold text-accent"
         >
           {action.label}
         </button>

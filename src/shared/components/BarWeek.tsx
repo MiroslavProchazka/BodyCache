@@ -1,66 +1,67 @@
 export interface BarWeekDay {
-  /** Single-letter weekday label. */
   readonly label: string
-  /** Magnitude driving the bar height (e.g. daily volume in kg). */
   readonly value: number
-  /** Whether anything was logged that day. */
   readonly active: boolean
-  /** Whether this column is today. */
   readonly isToday: boolean
 }
 
 interface BarWeekProps {
   days: readonly BarWeekDay[]
-  /** Track height in px (SPEC §5.7 — up to ~84). */
   trackPx?: number
   className?: string
 }
 
 const REST_PX = 6
 const MIN_ACTIVE_PX = 12
+const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
-/**
- * Full-width 7-day bar chart (SPEC §5.7): inactive days are short `track`
- * stubs, active days scale up as a cobalt gradient fill, and today-if-empty
- * gets a dashed outline so the current day is always visible.
- */
+/** Monday first. A completed session still counts on a day without lifted weight. */
 export function BarWeek({ days, trackPx = 84, className = '' }: BarWeekProps) {
   const max = Math.max(...days.map((d) => d.value), 0)
-  const range = trackPx - MIN_ACTIVE_PX
 
   return (
-    <div
+    <ol
+      aria-label="Weekly training"
       className={['flex items-end justify-between gap-2', className].join(' ')}
-      style={{ height: trackPx }}
     >
       {days.map((d, i) => {
-        const height =
-          d.active && max > 0 ? Math.round(MIN_ACTIVE_PX + (d.value / max) * range) : REST_PX
-        const labelColor = d.isToday ? 'text-white' : d.active ? 'text-muted' : 'text-faint'
-        const dashedToday = d.isToday && !d.active
+        const height = d.active
+          ? MIN_ACTIVE_PX + (max > 0 ? Math.round((d.value / max) * (trackPx - MIN_ACTIVE_PX)) : 0)
+          : REST_PX
         return (
-          <div
+          <li
             key={i}
-            className="flex h-full flex-1 flex-col items-center justify-end gap-2"
+            aria-current={d.isToday ? 'date' : undefined}
+            className="flex flex-1 flex-col items-center gap-2"
           >
-            <div
-              className="w-full rounded-[7px]"
-              style={{
-                height,
-                background: d.active ? 'linear-gradient(180deg,#7c82f5,#494fdf)' : '#1c1e22',
-                ...(dashedToday
-                  ? { outline: '1px dashed rgba(255,255,255,0.25)', outlineOffset: '2px' }
-                  : {}),
-              }}
-            />
-            <div
-              className={`text-[10.5px] ${d.isToday ? 'font-bold' : 'font-semibold'} ${labelColor}`}
+            <span className="sr-only">
+              {weekdays[i]}, {d.active ? 'trained' : 'no workout'}
+            </span>
+            <div aria-hidden="true" className="flex w-full items-end" style={{ height: trackPx }}>
+              <span
+                className={[
+                  'w-full rounded-lg',
+                  d.active ? 'bg-accent' : 'bg-track',
+                  d.isToday && !d.active
+                    ? 'outline-dashed outline-1 outline-offset-2 outline-faint'
+                    : '',
+                ].join(' ')}
+                style={{ height }}
+              />
+            </div>
+            <span
+              aria-hidden="true"
+              className={
+                d.isToday
+                  ? 'text-caption font-bold text-white'
+                  : 'text-caption font-semibold text-muted'
+              }
             >
               {d.label}
-            </div>
-          </div>
+            </span>
+          </li>
         )
       })}
-    </div>
+    </ol>
   )
 }

@@ -14,20 +14,14 @@ interface FilterChipsProps {
 }
 
 /**
- * Horizontal pill filter row (body parts, etc.). Active chip = neon bg /
- * white text; inactive = inset bg / soft text (SPEC §5.8).
+ * Horizontal pill filter row (body parts, etc.).
  * Hides its scrollbar and bleeds to the screen edges.
  */
-export function FilterChips({
-  options,
-  value,
-  onChange,
-  allValue,
-  ariaLabel,
-}: FilterChipsProps) {
+export function FilterChips({ options, value, onChange, allValue, ariaLabel }: FilterChipsProps) {
   return (
     <div
-      className="no-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5"
+      role="group"
+      className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 py-1"
       aria-label={ariaLabel}
     >
       {options.map((opt) => {
@@ -36,13 +30,12 @@ export function FilterChips({
         return (
           <button
             key={opt.value}
+            aria-pressed={active}
             type="button"
             onClick={() => onChange(isAll ? null : active ? null : opt.value)}
             className={[
-              'shrink-0 rounded-full border px-[15px] py-[9px] text-[13.5px] font-semibold transition-colors',
-              active
-                ? 'border-neon bg-neon text-white'
-                : 'border-transparent bg-inset text-soft',
+              'min-h-touch min-w-touch shrink-0 rounded-full border px-4 py-2 text-sm font-semibold transition-colors',
+              active ? 'border-accent bg-accent text-ink' : 'border-transparent bg-inset text-soft',
             ].join(' ')}
           >
             {opt.label}

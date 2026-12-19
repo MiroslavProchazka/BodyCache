@@ -190,7 +190,7 @@ export function StarterLibraryPage() {
 
   return (
     <>
-      <div className="px-[22px] pb-[150px] pt-[14px]">
+      <div className="px-gutter pb-6 pt-3.5">
         <header className="mb-4 flex items-center gap-3">
           <CircleButton onClick={() => navigate('/library')} label="Back">
             <ChevronLeft size={18} strokeWidth={1.75} />
@@ -213,7 +213,7 @@ export function StarterLibraryPage() {
           <button
             type="button"
             onClick={toggleAll}
-            className="mb-4 text-[13px] font-semibold text-[#8b90f7]"
+            className="mb-4 text-[13px] font-semibold text-accent"
           >
             {allVisibleSelected
               ? 'Deselect all'

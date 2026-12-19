@@ -9,28 +9,33 @@ const tabs = [
   { to: '/settings', label: 'Settings', Icon: Settings },
 ] as const
 
-/** Bottom tab bar — shown on the tab roots (Today/Plans/History/Library/Settings). */
 export function BottomNav() {
   return (
-    <nav className="h-[84px] flex-none border-t border-white/[0.07] bg-ink/90 backdrop-blur-md">
-      <div className="mx-auto flex h-full max-w-md items-start px-7 pt-[10px]">
-        {tabs.map(({ to, label, Icon }) => (
-          <NavLink
-            key={to}
-            to={to}
-            end
-            className={({ isActive }) =>
-              [
-                'flex flex-1 flex-col items-center gap-[5px]',
-                isActive ? 'text-[#8b90f7]' : 'text-faint',
-              ].join(' ')
-            }
-          >
-            <Icon size={24} strokeWidth={1.75} />
-            <span className="text-[10.5px] font-semibold">{label}</span>
-          </NavLink>
-        ))}
-      </div>
+    <nav aria-label="Main" className="grid grid-cols-5 border-t border-divider py-1">
+      {tabs.map(({ to, label, Icon }) => (
+        <NavLink
+          key={to}
+          to={to}
+          end
+          className={({ isActive }) =>
+            [
+              'flex min-h-touch flex-col items-center justify-center gap-1 rounded-control py-1.5 focus-visible:-outline-offset-2',
+              isActive ? 'text-accent' : 'text-faint',
+            ].join(' ')
+          }
+        >
+          {({ isActive }) => (
+            <>
+              <span className={isActive ? 'rounded-full bg-accent/15 px-3 py-1' : 'py-1'}>
+                <Icon size={21} strokeWidth={isActive ? 2.3 : 1.8} aria-hidden="true" />
+              </span>
+              <span className="max-w-full break-words text-center text-caption font-semibold">
+                {label}
+              </span>
+            </>
+          )}
+        </NavLink>
+      ))}
     </nav>
   )
 }

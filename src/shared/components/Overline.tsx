@@ -11,7 +11,7 @@ export function Overline({
   return (
     <div
       className={[
-        'text-[11px] font-semibold uppercase tracking-[0.09em] text-faint',
+        'text-caption font-semibold uppercase tracking-[0.09em] text-faint',
         className,
       ].join(' ')}
     >

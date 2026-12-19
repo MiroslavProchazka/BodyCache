@@ -6,7 +6,7 @@ interface ListRowProps {
   leading?: ReactNode
   /** Row title (14–15px/600 white). */
   title: ReactNode
-  /** `·`-separated meta line (12.5px muted). */
+  /** `·`-separated meta line (muted). */
   meta?: ReactNode
   /**
    * Trailing element. Omit for a chevron indicator (when `onClick` is set);
@@ -21,7 +21,7 @@ interface ListRowProps {
 
 /**
  * Flat list row (SPEC §5.6): leading tile + title/meta stack + trailing
- * chevron or value. Not boxed — the whole row is the tap target (≥44px), rows
+ * chevron or value. Not boxed — the whole row is the tap target (≥48px), rows
  * separated by whitespace, groups by a `Divider`.
  */
 export function ListRow({
@@ -31,7 +31,7 @@ export function ListRow({
   trailing,
   onClick,
   className = '',
-  titleClassName = 'text-[15px]',
+  titleClassName = 'text-control',
 }: ListRowProps) {
   const inner = (
     <>
@@ -40,13 +40,14 @@ export function ListRow({
         <div className={['truncate font-semibold text-white', titleClassName].join(' ')}>
           {title}
         </div>
-        {meta != null && <div className="mt-[2px] truncate text-[12.5px] text-muted">{meta}</div>}
+        {meta != null && <div className="mt-[2px] truncate text-caption text-muted">{meta}</div>}
       </div>
-      {trailing ?? (onClick && <ChevronRight size={17} strokeWidth={1.9} className="flex-none text-faint" />)}
+      {trailing ??
+        (onClick && <ChevronRight size={17} strokeWidth={1.9} className="flex-none text-faint" />)}
     </>
   )
 
-  const shared = 'flex min-h-[44px] w-full items-center gap-[13px] text-left'
+  const shared = 'flex min-h-touch w-full items-center gap-3 text-left'
 
   if (onClick) {
     return (

@@ -60,7 +60,7 @@ function AvatarInner({ profile }: { profile: ProfileRow }) {
 
   return (
     <>
-      <div className="px-[22px] pb-[130px] pt-[14px]">
+      <div className="px-gutter pb-6 pt-3.5">
         <header className="mb-6 flex items-center gap-3">
           <CircleButton onClick={() => navigate('/settings/profile')} label="Back">
             <ChevronLeft size={18} strokeWidth={1.75} />
@@ -94,7 +94,9 @@ function AvatarInner({ profile }: { profile: ProfileRow }) {
                 aria-pressed={active}
                 className={[
                   'flex-1 rounded-full border py-[10px] text-center text-[13.5px] font-semibold transition-colors',
-                  active ? 'border-neon bg-neon text-white' : 'border-transparent bg-inset text-soft',
+                  active
+                    ? 'border-neon bg-neon text-white'
+                    : 'border-transparent bg-inset text-soft',
                 ].join(' ')}
               >
                 {s.label}

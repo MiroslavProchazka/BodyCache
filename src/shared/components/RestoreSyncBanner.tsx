@@ -1,17 +1,10 @@
 import { useState } from 'react'
-import { RefreshCw, X } from 'lucide-react'
+import { Info, X } from 'lucide-react'
+import { relayEnabled } from '@/evolu/evolu'
 import { clearRestoreFlag, isRecentlyRestored } from '@/features/settings/restoreState'
 import { useOnlineStatus } from '@/shared/utils/useOnlineStatus'
 
-/**
- * Shown after a recovery-phrase restore. A restored device starts empty and
- * fills in from the relay in the background, so this reassures the user that
- * missing exercises/history are on their way rather than lost — and, when
- * offline, that they need to connect for the pull to happen.
- *
- * Evolu exposes no completion signal (see `restoreState.ts`), so the banner is
- * time-boxed and dismissible rather than tied to actual sync progress.
- */
+/** Connectivity is a hint. Evolu doesn't report relay delivery or completion. */
 export function RestoreSyncBanner() {
   const online = useOnlineStatus()
   const [visible, setVisible] = useState(() => isRecentlyRestored())
@@ -24,30 +17,27 @@ export function RestoreSyncBanner() {
   }
 
   return (
-    <div className="mx-auto w-full max-w-md px-[22px] pt-3">
-      <div className="flex items-start gap-3 rounded-[14px] border border-neon/25 bg-neon/[0.08] px-3 py-[11px]">
-        <RefreshCw
-          size={17}
-          strokeWidth={2}
-          className={['mt-[2px] flex-none text-[#8b90f7]', online ? 'animate-spin' : ''].join(' ')}
-        />
-        <div className="min-w-0 flex-1">
-          <div className="text-[13.5px] font-semibold text-white">
-            {online ? 'Restoring your data' : 'Connect to finish restoring'}
-          </div>
-          <p className="mt-[2px] text-[12.5px] leading-relaxed text-muted">
-            {online
-              ? 'Your exercises and history are downloading from the relay in the background. Keep the app open a moment — items appear as they arrive. Photos stay on their original device.'
-              : "You're offline. Reconnect and keep BodyCache open so your data can download from the relay."}
+    <div className="mx-auto w-full max-w-md px-gutter pt-3">
+      <div className="flex items-start gap-2 rounded-control border border-divider bg-surface p-3">
+        <Info size={18} aria-hidden="true" className="mt-0.5 flex-none text-accent" />
+        <div role="status" className="min-w-0 flex-1">
+          <div className="text-control font-semibold">Recovery phrase applied</div>
+          <p className="mt-1 text-sm text-muted">
+            {!relayEnabled
+              ? 'Sync is off. To restore your exercises and history, import a backup from Settings.'
+              : online
+                ? 'Keep BodyCache open. Data available on the relay may appear here. Sync cannot be verified.'
+                : 'You’re offline. Reconnect and keep BodyCache open to retrieve any data available on the relay.'}{' '}
+            Photos stay on their original device.
           </p>
         </div>
         <button
           type="button"
           onClick={dismiss}
-          aria-label="Dismiss"
-          className="-mr-1 -mt-1 flex-none rounded-full p-1 text-faint transition-colors active:text-white"
+          aria-label="Dismiss recovery notice"
+          className="-mr-2 -mt-2 flex h-touch w-touch flex-none items-center justify-center rounded-full text-muted active:text-white"
         >
-          <X size={16} strokeWidth={2} />
+          <X size={18} />
         </button>
       </div>
     </div>

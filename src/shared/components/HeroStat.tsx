@@ -16,7 +16,7 @@ interface HeroStatProps {
 
 /**
  * The screen's single "hero number" (SPEC §5.3): an optional intro line, one
- * huge Inter-Tight tabular number with a muted unit beside it, and an optional
+ * large tabular number with a muted unit beside it, and an optional
  * chip row. One per screen — secondary stats read as meta rows elsewhere.
  */
 export function HeroStat({ intro, value, unit, chips, size = 56, className = '' }: HeroStatProps) {
@@ -25,16 +25,18 @@ export function HeroStat({ intro, value, unit, chips, size = 56, className = '' 
       {intro != null && (
         <div className="mb-[6px] text-[13.5px] font-medium text-muted">{intro}</div>
       )}
-      <div className="flex items-baseline gap-[10px]">
+      <div className="flex flex-wrap items-baseline gap-[10px]">
         <span
-          className="tnum font-display font-extrabold leading-none text-white"
+          className="tnum max-w-full break-words font-display font-extrabold leading-none text-white"
           style={{ fontSize: size, letterSpacing: '-0.035em' }}
         >
           {value}
         </span>
         {unit != null && <span className="text-[16px] font-semibold text-muted">{unit}</span>}
       </div>
-      {chips != null && <div className="mt-[14px] flex items-center gap-[6px]">{chips}</div>}
+      {chips != null && (
+        <div className="mt-[14px] flex flex-wrap items-center gap-[6px]">{chips}</div>
+      )}
     </div>
   )
 }

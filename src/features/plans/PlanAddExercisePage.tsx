@@ -54,7 +54,7 @@ function PlanAddExerciseInner({ planId }: { planId: PlanId }) {
         <button
           type="button"
           onClick={() => navigate(`/library/new?plan=${planId}`)}
-          className="flex-none text-[13px] font-semibold text-[#8b90f7]"
+          className="flex-none text-[13px] font-semibold text-accent"
         >
           New
         </button>

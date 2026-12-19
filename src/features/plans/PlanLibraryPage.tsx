@@ -28,7 +28,7 @@ export function PlanLibraryPage() {
 
   return (
     <>
-      <div className="px-[22px] pb-[130px] pt-[14px]">
+      <div className="px-gutter pb-6 pt-3.5">
         <h1 className="mb-5 font-display text-[24px] font-semibold tracking-[-0.02em] text-white">
           Plans
         </h1>

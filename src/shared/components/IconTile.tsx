@@ -22,9 +22,9 @@ export function IconTile({
   return (
     <div
       className={[
-        'flex flex-none items-center justify-center rounded-[14px] border border-white/[0.08] bg-surface',
+        'flex flex-none items-center justify-center rounded-[14px] border border-divider bg-surface',
         size === 'list' ? 'h-[42px] w-[42px]' : 'h-[30px] w-[30px]',
-        tone === 'accent' ? 'text-[#8b90f7]' : 'text-soft',
+        tone === 'accent' ? 'text-accent' : 'text-soft',
         className,
       ].join(' ')}
     >

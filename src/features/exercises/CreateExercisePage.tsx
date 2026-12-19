@@ -44,9 +44,7 @@ export function CreateExercisePage() {
 
   const canSave = name.trim().length > 0 && !saving
   const goBack = () =>
-    navigate(
-      planId ? `/plans/${planId}/add-exercise` : sessionId ? '/workout/add' : '/library',
-    )
+    navigate(planId ? `/plans/${planId}/add-exercise` : sessionId ? '/workout/add' : '/library')
 
   const onPickPhoto = (file: File | null) => {
     if (previewUrl) URL.revokeObjectURL(previewUrl)
@@ -99,7 +97,7 @@ export function CreateExercisePage() {
 
   return (
     <>
-      <div className="px-[22px] pb-[150px] pt-[14px]">
+      <div className="px-gutter pb-6 pt-3.5">
         <header className="mb-[22px] flex items-center gap-3">
           <CircleButton onClick={goBack} label="Back">
             <ChevronLeft size={18} strokeWidth={1.75} />
@@ -139,12 +137,10 @@ export function CreateExercisePage() {
             className="mb-[18px] flex h-[150px] w-full flex-col items-center justify-center gap-[10px] border-[1.5px] border-dashed border-white/[0.18] bg-surface"
             style={{ borderRadius: '20px' }}
           >
-            <div className="flex h-[52px] w-[52px] items-center justify-center rounded-2xl bg-inset text-[#8b90f7]">
+            <div className="flex h-[52px] w-[52px] items-center justify-center rounded-2xl bg-inset text-accent">
               <Camera size={26} strokeWidth={1.75} />
             </div>
-            <div className="text-[14.5px] font-semibold text-soft">
-              Add a photo of the machine
-            </div>
+            <div className="text-[14.5px] font-semibold text-soft">Add a photo of the machine</div>
             <div className="text-xs text-faint">Helps you recognise it next time</div>
           </button>
         )}

@@ -2,9 +2,6 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Inter Tight (display) + Inter (UI) load from Google Fonts in index.html.
-   Revolut substitute for Aeonik Pro — tight, geometric, weight 500+. */
-
 @layer base {
   :root {
     color-scheme: dark;
@@ -17,13 +14,26 @@
   body {
     @apply bg-ink font-sans text-white antialiased;
   }
-  /* No default outline on tap; keyboard users still get a clear focus ring. */
-  :focus {
-    outline: none;
-  }
   :focus-visible {
-    outline: 2px solid theme('colors.neon');
+    outline: 2px solid theme('colors.accent');
     outline-offset: 2px;
+  }
+  main {
+    scroll-padding-block: 0.75rem;
+  }
+}
+
+@layer components {
+  .app-shell {
+    height: min(100dvh, var(--visible-height, 100dvh));
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+  }
+  .app-action-stack {
+    max-height: min(45dvh, calc(var(--visible-height, 100dvh) * 0.45));
+  }
+  .app-controls {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
   }
 }
 
@@ -39,11 +49,19 @@
     scrollbar-width: none;
     -ms-overflow-style: none;
   }
-  /* Fade so scroll content slides under the sticky bottom action.
-     Deprecated (1b redesign): superseded by the <FloatingAction> component's
-     built-in gradient. Kept for screens not yet migrated off <StickyAction>. */
-  .action-fade {
-    background: linear-gradient(to top, #000000 62%, rgba(0, 0, 0, 0));
+}
+
+/* Keep feedback visible while skipping movement, including inline animations. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+  .app-shell button:active {
+    transform: none;
   }
 }
 

@@ -111,6 +111,7 @@ export function ConfirmSheet({
       <button
         type="button"
         aria-label="Close confirmation"
+        tabIndex={-1}
         className="absolute inset-0"
         onClick={() => {
           if (!busy) onClose()
@@ -121,7 +122,7 @@ export function ConfirmSheet({
         role="dialog"
         aria-modal="true"
         aria-labelledby="confirm-sheet-title"
-        className="relative mb-0 w-full max-w-md rounded-t-[28px] border border-white/[0.08] bg-surface px-5 pt-3 shadow-pill"
+        className="relative max-h-[calc(100dvh-env(safe-area-inset-top,0px)-12px)] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-[28px] border border-divider bg-surface px-5 pt-3 shadow-pill"
         style={{
           paddingBottom: 'max(20px, env(safe-area-inset-bottom))',
           animation: 'bc-confirm-sheet 180ms ease-out both',
@@ -140,7 +141,7 @@ export function ConfirmSheet({
           </div>
         )}
         {actionError && (
-          <p role="alert" className="mt-3 text-[13px] font-semibold text-[#fa757e]">
+          <p role="alert" className="mt-3 text-[13px] font-semibold text-danger">
             Something went wrong. Try again.
           </p>
         )}
@@ -150,10 +151,8 @@ export function ConfirmSheet({
             disabled={busy}
             onClick={() => void run(onConfirm)}
             className={[
-              'min-h-[52px] rounded-full px-5 text-[15px] font-bold text-white transition-transform active:scale-[0.99] disabled:opacity-60',
-              confirmVariant === 'destructive'
-                ? 'bg-[#fa757e]'
-                : 'bg-gradient-to-br from-neon to-brand shadow-pill',
+              'min-h-touch rounded-control px-5 text-control font-bold text-ink transition-transform active:scale-[0.99] disabled:opacity-60',
+              confirmVariant === 'destructive' ? 'bg-danger' : 'bg-accent',
             ].join(' ')}
           >
             {confirmLabel}
@@ -163,7 +162,7 @@ export function ConfirmSheet({
               type="button"
               disabled={busy}
               onClick={() => void run(onSecondary)}
-              className="min-h-[48px] rounded-full border border-white/10 bg-inset px-5 text-[14px] font-bold text-soft transition-transform active:scale-[0.99] disabled:opacity-60"
+              className="min-h-touch rounded-control border border-white/10 bg-inset px-5 text-[14px] font-bold text-soft transition-transform active:scale-[0.99] disabled:opacity-60"
             >
               {secondaryLabel}
             </button>
@@ -173,7 +172,7 @@ export function ConfirmSheet({
             type="button"
             disabled={busy}
             onClick={onClose}
-            className="min-h-[48px] rounded-full px-5 text-[14px] font-bold text-muted transition-transform active:scale-[0.99] disabled:opacity-60"
+            className="min-h-touch rounded-control px-5 text-[14px] font-bold text-muted transition-transform active:scale-[0.99] disabled:opacity-60"
           >
             {cancelLabel}
           </button>
