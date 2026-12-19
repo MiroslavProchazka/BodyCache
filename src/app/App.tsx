@@ -3,6 +3,7 @@ import { Routes, Route, Navigate } from 'react-router-dom'
 import { PageBoundary } from './PageBoundary'
 import { AppShell } from '@/shared/components/AppShell'
 import {
+  CoachPage,
   ActiveWorkoutPage,
   AddExercisePage,
   CreateExercisePage,
@@ -37,6 +38,7 @@ export function App() {
         <Suspense fallback={<PageFallback />}>
           <Routes>
             <Route path="/" element={<TodayPage />} />
+            <Route path="/coach" element={<CoachPage />} />
             <Route path="/workout" element={<ActiveWorkoutPage />} />
             <Route path="/workout/add" element={<AddExercisePage />} />
             {/* Selection-mode exercise detail: same screen, session-aware (TWEAK T3). */}

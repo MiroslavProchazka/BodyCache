@@ -2,19 +2,18 @@
 
 ## Product intent
 
-BodyCache is a personal **gym memory aid**, not a coach. Mantra: *"BodyCache is
-not your coach. It is your workout memory."* Optimize for fast logging and
-remembering previous performance while standing next to a machine. Do not
-overbuild.
+BodyCache is a personal **gym memory aid** with optional local coaching.
+Optimize for fast logging and remembering previous performance while standing
+next to a machine. Logging must stay independent of check-ins and goals.
 
 The app must make logging a set **faster than a notes app**, and must answer —
 for every exercise — three questions: *what is this, what did I do last time,
 what is my best?*
 
-**Plans (routines)** are self-authored memory aids, not coaching: the user
-writes down the exercises (and optional target sets) they intend to do for a
-given day so it's ready before they walk in. The app never prescribes or
-auto-generates a program — it just remembers the one *you* set up.
+**Plans (routines)** stay self-authored. The optional **Coach** suggests a
+single editable workout from saved exercises, history and local readings.
+Keep health and calendar snapshots out of relay sync and backups. Never log
+targets as completed work without explicit user action.
 
 ## Architecture
 
@@ -98,13 +97,11 @@ auto-generates a program — it just remembers the one *you* set up.
 
 ## Explicitly out of scope (do NOT build)
 
-Social feed/sharing, nutrition, AI trainer/coach, Apple Health / Google Fit,
+Social feed/sharing, nutrition, cloud AI trainer, Apple Health / Google Fit,
 user accounts (login/auth), AI-generated programs / periodization, cloud image
 sync, paid tiers, multi-user.
 
-Note: a self-authored **plan/routine builder** is now in scope (see Phase D
-below) — but only as a memory aid. Routine *sharing*, folders/programs, and any
-form of auto-generated or prescribed programming remain out of scope.
+Routine sharing, folders and automatic multi-week programming remain out of scope.
 
 The former v2 items are now **built** (Phase C): rest timer (`shared/rest`),
 set-types (warm-up/drop/failure on `exerciseSet.setType`; warm-ups excluded from

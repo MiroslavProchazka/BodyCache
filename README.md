@@ -111,6 +111,54 @@ Dev server runs on http://localhost:5173 by default.
   require a connection unless previously saved. To activate a pending update,
   finish your session, close all app windows and reopen.
 
+## Coach
+
+Open **Today → Coach** before starting a workout. Choose 15–90 minutes, a focus
+and optionally a gym. Uncheck exercises to skip them. Starting creates a normal
+workout with editable, incomplete targets. You still log each set yourself.
+**Week & goals** compares the current week from Monday with the last full week.
+Set a training frequency (default three days), a body weight or a strength goal.
+Enter body measurements and goal weights in kg.
+
+### Local inputs
+
+**Check-in** accepts manual readings from any device, including Niceboy.
+You can also preview and confirm a snapshot (one extracted file, 5 MiB maximum).
+Use YYYY-MM-DD dates. CSV inputs accept commas, semicolons or tabs.
+
+- Oura CSV columns include `Day`, `Readiness Score`, `Total Sleep Duration`
+  (seconds) and `Average HRV` (ms). Sleep and daily readiness JSON arrays
+  from Oura v2 can be imported separately.
+- Withings `weight.csv` uses `Date`, `Weight (kg)`, `Fat mass (kg)` and
+  `Muscle mass (kg)`. Fat percentage is calculated from the same measurement.
+- Other CSV files need `Date` and at least one of `Sleep minutes`, `Readiness`,
+  `HRV ms`, `Weight kg`, `Body fat %` or `Muscle mass kg`.
+- An ICS import replaces the previous calendar snapshot. Only merged busy
+  intervals for today and the next six local dates are retained. The next
+  gap starts on a quarter hour between 07:00 and 21:00. No event is booked.
+  Use UTC, local time or include time zone definitions.
+
+Imports are manual. Matching values for the same date are replaced. Coach keeps
+the latest 366 dates, preferences, goals and busy times in unencrypted browser
+storage scoped to the current owner. Anyone with access to that browser profile
+can read them. They are excluded from relay sync and backup files. Clearing site
+data removes them. Use **Check-in → Clear Coach data** to remove them separately.
+Workouts started from Coach follow the usual sync and backup settings.
+
+### How suggestions work
+
+The local model looks for up to five similar training days in the past 12 weeks
+using weekday, recency and available sleep, HRV and readiness. It favors the
+selected lift and ranks recently trained areas lower. Without history, it starts
+with saved strength and bodyweight exercises. No model server is involved.
+
+Short & easy is suggested when today's sleep is at least 60 minutes or readiness
+at least 10 points below the previous 28-day average (minimum three readings per
+metric). These are adjustable session choices based on simple app heuristics.
+Short & easy keeps one set and holds increases. Standard copies up to three
+normal sets and applies the saved progression rule only after matching loads and
+reps on two different dates, with no reported effort of 9 or higher on either set.
+
 ## Backup and restore
 
 In Settings, **Encrypted backup** downloads a password-protected age file

@@ -80,3 +80,5 @@ export const SettingsPage = lazyNamed(
 export const ProfilePage = lazyNamed(() => import('@/features/profile/ProfilePage'), 'ProfilePage')
 export const AvatarPage = lazyNamed(() => import('@/features/profile/AvatarPage'), 'AvatarPage')
 export const GymsPage = lazyNamed(() => import('@/features/gyms/GymsPage'), 'GymsPage')
+
+export const CoachPage = lazyNamed(() => import('@/features/coach/CoachPage'), 'CoachPage')

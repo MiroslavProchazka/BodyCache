@@ -9,6 +9,7 @@ vi.mock('@/shared/components/AppShell', () => ({
 }))
 
 vi.mock('./routes.lazy', () => ({
+  CoachPage: () => <h1>Coach</h1>,
   TodayPage: () => <h1>Today</h1>,
   ActiveWorkoutPage: () => <h1>Active Workout</h1>,
   AddExercisePage: () => <h1>Add Exercise</h1>,

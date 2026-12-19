@@ -7,6 +7,7 @@ import { clearSessionDrafts } from './logDraft'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@evolu/react'
 import {
+  Sparkles,
   ArrowRight,
   ClipboardList,
   Download,
@@ -202,6 +203,20 @@ export function TodayPage() {
           </>
         )}
 
+        {!active && (
+          <button
+            type="button"
+            className="mb-5 flex min-h-touch w-full items-center gap-3 rounded-control border border-accent/30 bg-accent/10 p-4 text-left"
+            onClick={() => navigate('/coach')}
+          >
+            <Sparkles className="shrink-0 text-accent" size={21} aria-hidden />
+            <span className="min-w-0 flex-1">
+              <span className="block font-semibold text-white">Coach</span>
+              <span className="text-sm text-soft">Plan a session · Check in · Weekly goals</span>
+            </span>
+            <ArrowRight size={19} className="text-accent" aria-hidden />
+          </button>
+        )}
         {!active && lastSession && (
           <section className="mb-5 rounded-3xl border border-accent/20 bg-gradient-to-br from-[#2b2e58] to-surface p-4">
             <Overline className="mb-3">
