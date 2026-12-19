@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@evolu/react'
 import type { Mnemonic } from '@evolu/common'
 import { Cloud, CloudOff, Eraser, ChevronRight } from 'lucide-react'
@@ -30,6 +30,8 @@ type SettingsConfirm =
 
 /** Settings — storage status, display units, and data management. */
 export function SettingsPage() {
+  const [params] = useSearchParams()
+  const restoring = params.get('view') === 'restore'
   const evolu = useEvolu()
   const { unit, setUnit } = useUnits()
   const { defaultSec, setDefaultSec } = useRestTimer()
@@ -207,7 +209,7 @@ export function SettingsPage() {
       : confirm?.kind === 'resetPhrase'
         ? 'Back up your workouts first. This replaces your local database with an empty one and reloads the app.'
         : confirm?.kind === 'removeLegacy'
-          ? 'Your logged workouts stay intact, and you can re-add any of them with their animation from the starter library.'
+          ? 'This also hides custom exercises without a photo. Previous workouts stay in your history.'
           : undefined
 
   const confirmLabel =
@@ -236,16 +238,16 @@ export function SettingsPage() {
 
   return (
     <div className="px-gutter pb-6 pt-3.5">
-      <h1 className="mb-5 font-display text-[24px] font-semibold tracking-[-0.02em] text-white">
+      <h1 className="mb-5 font-display text-[30px] font-bold tracking-[-0.02em] text-white">
         Settings
       </h1>
 
       {/* Profile — tap to edit name, body metrics and avatar. */}
-      {profile && (
+      {profile ? (
         <button
           type="button"
           onClick={() => navigate('/settings/profile')}
-          className="mb-6 flex w-full items-center gap-[13px] text-left transition-transform active:scale-[0.99]"
+          className="mb-6 flex w-full rounded-control bg-surface p-4 items-center gap-[13px] text-left transition-transform active:scale-[0.99]"
         >
           <Avatar
             seed={profile.avatarSeed ?? profile.id}
@@ -261,104 +263,29 @@ export function SettingsPage() {
           </div>
           <ChevronRight size={18} strokeWidth={1.75} className="flex-none text-faint" />
         </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => navigate('/settings/profile')}
+          className="mb-6 flex min-h-touch w-full items-center justify-between rounded-control bg-surface p-4 text-left"
+        >
+          <span className="font-semibold">
+            Create profile <span className="ml-1 text-caption text-muted">Optional</span>
+          </span>
+          <ChevronRight size={18} />
+        </button>
       )}
 
       {/* Device connectivity cannot confirm relay delivery. */}
       <SyncStatusCard online={online} />
 
       <Divider className="mb-6" />
-      <Overline className="mb-3">Recovery phrase</Overline>
-      <div className="mb-6">
-        <p className="text-[13px] leading-relaxed text-muted">
-          Keep your phrase private. It hides after a minute. Copying leaves it on the clipboard,
-          where other apps may read it.
-        </p>
-
-        <div className="mt-3 rounded-[14px] border border-white/[0.08] bg-inset p-3">
-          {showMnemonic ? (
-            <p className="select-text break-words font-mono text-[13px] leading-relaxed text-soft">
-              {currentMnemonic}
-            </p>
-          ) : (
-            <p className="text-[12.5px] text-faint">
-              Hidden for safety. Reveal it only when you need to restore another device.
-            </p>
-          )}
+      {restoring && (
+        <div className="mb-6">
+          <TransferPanel />
         </div>
+      )}
 
-        <div className="mt-3 grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={toggleMnemonic}
-            className="rounded-[12px] border border-white/[0.09] bg-inset px-3 py-[10px] text-[13.5px] font-semibold text-soft disabled:opacity-50"
-          >
-            {showMnemonic ? 'Hide phrase' : 'Reveal phrase'}
-          </button>
-          <button
-            type="button"
-            onClick={copyMnemonic}
-            disabled={!showMnemonic}
-            className="rounded-[12px] border border-neon/30 bg-neon/10 px-3 py-[10px] text-[13.5px] font-semibold text-accent disabled:opacity-50"
-          >
-            Copy phrase
-          </button>
-        </div>
-
-        {relayEnabled ? (
-          <div className="mt-4 border-t border-white/[0.06] pt-4">
-            <label
-              htmlFor="mnemonic-restore"
-              className="mb-2 block text-[12px] font-semibold text-faint"
-            >
-              Restore from phrase
-            </label>
-            <textarea
-              id="mnemonic-restore"
-              autoComplete="off"
-              autoCorrect="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              value={mnemonicInput}
-              onChange={(e) => handleMnemonicInputChange(e.target.value)}
-              rows={2}
-              placeholder="word1 word2 ... word12"
-              className="w-full rounded-[12px] border border-white/[0.08] bg-inset px-3 py-[10px] text-[13px] leading-relaxed text-soft placeholder:text-faint focus:outline-none"
-            />
-            {mnemonicError ? (
-              <p className="mt-2 text-[12px] font-medium text-[#F5B45A]">{mnemonicError}</p>
-            ) : null}
-
-            <button
-              type="button"
-              onClick={restoreFromMnemonic}
-              disabled={mnemonicBusy !== null || !mnemonicInput.trim()}
-              className="mt-3 w-full rounded-full bg-gradient-to-br from-neon to-brand px-4 py-[12px] text-[13.5px] font-semibold text-white disabled:opacity-50"
-            >
-              {mnemonicBusy === 'restore' ? 'Restoring...' : 'Restore phrase'}
-            </button>
-
-            <p className="mt-3 text-[12px] leading-relaxed text-faint">
-              Restoring from a phrase requires a relay. Photos are local. Use a file backup to
-              transfer them.
-            </p>
-          </div>
-        ) : (
-          <p className="mt-3 text-caption text-muted">
-            Sync is disabled. Restore from a file instead.
-          </p>
-        )}
-
-        <button
-          type="button"
-          onClick={generateNewMnemonic}
-          disabled={mnemonicBusy !== null}
-          className="mt-3 w-full rounded-[12px] border border-white/[0.09] bg-transparent px-4 py-[11px] text-[13px] font-semibold text-faint disabled:opacity-50"
-        >
-          {mnemonicBusy === 'reset' ? 'Generating...' : 'Generate new phrase'}
-        </button>
-      </div>
-
-      <Divider className="mb-6" />
       <Overline className="mb-[10px]">Units</Overline>
       <div className="mb-6 flex rounded-full bg-inset p-1">
         <Segment label="Kilograms" active={unit === 'kg'} onClick={() => setUnit('kg')} />
@@ -377,35 +304,142 @@ export function SettingsPage() {
         ))}
       </div>
 
-      <Divider className="mb-6" />
-      <TransferPanel />
-      <Divider className="mb-6 mt-6" />
-      <Overline className="mb-3">Library cleanup</Overline>
-      <div className="flex flex-col">
-        <DataRow
-          Icon={Eraser}
-          label={
-            legacy.length > 0
-              ? `Remove ${legacy.length} legacy exercise${legacy.length === 1 ? '' : 's'}`
-              : 'No legacy exercises'
-          }
-          loading={cleaning}
-          disabled={cleaning || legacy.length === 0}
-          onClick={removeLegacy}
-          last
-        />
-      </div>
-      <p className="mt-[10px] text-[12px] leading-relaxed text-faint">
-        Older exercises with no demo image show a purple muscle-map placeholder instead of an
-        animation. This removes them so only the animated, GIF-style exercises remain — your logged
-        workouts are kept, and you can re-add any from the starter library.
-      </p>
+      {!restoring && (
+        <>
+          <Divider className="mb-6" />
+          <TransferPanel />
+        </>
+      )}
 
-      <div className="mt-6 text-center text-xs leading-relaxed text-faint">
-        BodyCache · your workout memory
-        <br />
-        v1.0 — not your coach
-      </div>
+      <details
+        className="my-4 border-y border-divider"
+        onToggle={(event) => {
+          if (!event.currentTarget.open) {
+            request.current++
+            setCurrentMnemonic('')
+            setMnemonicInput('')
+            setMnemonicError('')
+            setConfirm((value) => (value?.kind === 'restorePhrase' ? null : value))
+          }
+        }}
+      >
+        <summary className="cursor-pointer min-h-touch py-4 text-control font-semibold">
+          Recovery phrase
+        </summary>
+        <div className="mb-6">
+          <p className="text-[13px] leading-relaxed text-muted">
+            Keep your phrase private. It hides after a minute. Copying leaves it on the clipboard,
+            where other apps may read it.
+          </p>
+
+          <div className="mt-3 rounded-[14px] border border-white/[0.08] bg-inset p-3">
+            {showMnemonic ? (
+              <p className="select-text break-words font-mono text-[13px] leading-relaxed text-soft">
+                {currentMnemonic}
+              </p>
+            ) : (
+              <p className="text-[12.5px] text-faint">
+                Hidden for safety. Reveal it only when you need to restore another device.
+              </p>
+            )}
+          </div>
+
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={toggleMnemonic}
+              className="min-h-touch rounded-[12px] border border-white/[0.09] bg-inset px-3 py-[10px] text-[13.5px] font-semibold text-soft disabled:opacity-50"
+            >
+              {showMnemonic ? 'Hide phrase' : 'Reveal phrase'}
+            </button>
+            <button
+              type="button"
+              onClick={copyMnemonic}
+              disabled={!showMnemonic}
+              className="min-h-touch rounded-[12px] border border-neon/30 bg-neon/10 px-3 py-[10px] text-[13.5px] font-semibold text-accent disabled:opacity-50"
+            >
+              Copy phrase
+            </button>
+          </div>
+
+          {relayEnabled ? (
+            <div className="mt-4 border-t border-white/[0.06] pt-4">
+              <label
+                htmlFor="mnemonic-restore"
+                className="mb-2 block text-[12px] font-semibold text-faint"
+              >
+                Restore from phrase
+              </label>
+              <textarea
+                id="mnemonic-restore"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                value={mnemonicInput}
+                onChange={(e) => handleMnemonicInputChange(e.target.value)}
+                rows={2}
+                placeholder="word1 word2 ... word12"
+                className="w-full rounded-[12px] border border-white/[0.08] bg-inset px-3 py-[10px] text-base leading-relaxed text-soft placeholder:text-faint"
+              />
+              {mnemonicError ? (
+                <p className="mt-2 text-[12px] font-medium text-[#F5B45A]">{mnemonicError}</p>
+              ) : null}
+
+              <button
+                type="button"
+                onClick={restoreFromMnemonic}
+                disabled={mnemonicBusy !== null || !mnemonicInput.trim()}
+                className="mt-3 w-full rounded-full bg-gradient-to-br from-neon to-brand px-4 py-[12px] text-[13.5px] font-semibold text-white disabled:opacity-50"
+              >
+                {mnemonicBusy === 'restore' ? 'Restoring...' : 'Restore phrase'}
+              </button>
+
+              <p className="mt-3 text-[12px] leading-relaxed text-faint">
+                Restoring from a phrase requires a relay. Photos are local. Use a file backup to
+                transfer them.
+              </p>
+            </div>
+          ) : (
+            <p className="mt-3 text-caption text-muted">
+              Sync is disabled. Restore from a file instead.
+            </p>
+          )}
+
+          <button
+            type="button"
+            onClick={generateNewMnemonic}
+            disabled={mnemonicBusy !== null}
+            className="mt-3 w-full rounded-[12px] border border-white/[0.09] bg-transparent px-4 py-[11px] text-[13px] font-semibold text-faint disabled:opacity-50"
+          >
+            {mnemonicBusy === 'reset' ? 'Generating...' : 'Generate new phrase'}
+          </button>
+        </div>
+      </details>
+      <details>
+        <summary className="cursor-pointer min-h-touch py-3 text-control font-semibold">
+          Library cleanup
+        </summary>
+        <div className="flex flex-col">
+          <DataRow
+            Icon={Eraser}
+            label={
+              legacy.length > 0
+                ? `Remove ${legacy.length} exercise${legacy.length === 1 ? '' : 's'} without photos`
+                : 'All exercises have photos'
+            }
+            loading={cleaning}
+            disabled={cleaning || legacy.length === 0}
+            onClick={removeLegacy}
+            last
+          />
+        </div>
+        <p className="mt-[10px] text-[12px] leading-relaxed text-faint">
+          Includes your own exercises without photos and catalog entries missing a demo. Removing
+          them hides them from your library. Past workouts are kept.
+        </p>
+      </details>
+
       <ConfirmSheet
         open={confirm !== null}
         title={confirmTitle}
@@ -454,8 +488,8 @@ function Segment({
       onClick={onClick}
       aria-pressed={active}
       className={[
-        'flex-1 rounded-full py-[11px] text-[14.5px] font-semibold transition-colors',
-        active ? 'bg-neon text-white' : 'bg-transparent text-muted',
+        'flex-1 min-h-touch rounded-full py-[11px] text-[14.5px] font-semibold transition-colors',
+        active ? 'bg-accent text-ink' : 'bg-transparent text-muted',
       ].join(' ')}
     >
       {label}

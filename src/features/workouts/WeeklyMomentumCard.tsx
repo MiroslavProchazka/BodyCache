@@ -29,6 +29,7 @@ export function WeeklyMomentumCard() {
     isToday: d.isToday,
   }))
 
+  if (!week.activeDays) return null
   const chips: ReactNode[] = []
   if (wow.pct != null) {
     chips.push(
@@ -40,7 +41,7 @@ export function WeeklyMomentumCard() {
   if (prCount > 0) {
     chips.push(<PrChip key="pr">{`${prCount} PR${prCount === 1 ? '' : 's'}`}</PrChip>)
   }
-  if (week.activeDays > 0) {
+  if (week.totalKg > 0) {
     chips.push(
       <StreakChip key="streak">
         {`${week.activeDays} ${week.activeDays === 1 ? 'day' : 'days'}`}
@@ -51,9 +52,9 @@ export function WeeklyMomentumCard() {
   return (
     <section className="mb-7">
       <HeroStat
-        intro="This week you’ve lifted"
-        value={formatVolume(week.totalKg, unit)}
-        unit={unit}
+        intro={week.totalKg > 0 ? 'This week you’ve lifted' : 'This week'}
+        value={week.totalKg > 0 ? formatVolume(week.totalKg, unit) : week.activeDays}
+        unit={week.totalKg > 0 ? unit : week.activeDays === 1 ? 'active day' : 'active days'}
         chips={chips.length > 0 ? chips : undefined}
       />
       <BarWeek days={days} className="mt-7" />

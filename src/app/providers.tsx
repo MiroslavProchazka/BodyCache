@@ -5,7 +5,7 @@ import { evolu } from '@/evolu/evolu'
 import { UnitsProvider } from '@/shared/units/UnitsContext'
 import { ToastProvider } from '@/shared/components/Toast'
 import { RestTimerProvider } from '@/shared/rest/RestTimerContext'
-import { RootGate } from './RootGate'
+import { App } from './App'
 
 export function Providers() {
   return (
@@ -14,8 +14,6 @@ export function Providers() {
         <ToastProvider>
           <RestTimerProvider>
             <BrowserRouter>
-              {/* The root gate reads the profile (a Suspense-suspending query),
-                  so it needs a boundary above it before the app shell mounts. */}
               <Suspense
                 fallback={
                   <div className="flex min-h-dvh items-center justify-center bg-ink text-faint">
@@ -23,7 +21,7 @@ export function Providers() {
                   </div>
                 }
               >
-                <RootGate />
+                <App />
               </Suspense>
             </BrowserRouter>
           </RestTimerProvider>

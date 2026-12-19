@@ -1,12 +1,24 @@
 import { useEffect, useState } from 'react'
+import { useUnits } from '@/shared/units/UnitsContext'
+import { useRepeatWorkout } from './useRepeatWorkout'
 import { useWorkoutStart } from './useWorkoutStart'
 import { useActiveWorkout, selectWorkout } from './useActiveWorkout'
 import { clearSessionDrafts } from './logDraft'
 import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@evolu/react'
-import { ArrowRight, ClipboardList, Play, Trash2, User } from 'lucide-react'
+import {
+  ArrowRight,
+  ClipboardList,
+  Download,
+  Library,
+  Play,
+  Repeat2,
+  Trash2,
+  User,
+} from 'lucide-react'
 import {
   activeWorkoutSession,
+  activePlans,
   completedSetsForSession,
   finishedSessionSets,
   finishedWorkoutSessions,
@@ -40,15 +52,12 @@ import { LastWorkoutCard } from './LastWorkoutCard'
 import { WeeklyMomentumCard } from './WeeklyMomentumCard'
 import { muscleSplit7Days } from './weeklyStats'
 
-/**
- * Home / Today — the launch point (mocks 1b + 3a). Flat sections on black: an
- * overline date + avatar, the weekly-volume hero, a 7-day bar chart, the last
- * workout, a 7-day muscle split and recent lifts, with the primary action as a
- * floating pill. Start or resume a workout; logging never requires setup.
- */
 export function TodayPage() {
   const navigate = useNavigate()
   const start = useWorkoutStart()
+  const repeat = useRepeatWorkout()
+  const plans = useQuery(activePlans)
+  const { unit, setUnit } = useUnits()
   const active = useActiveWorkout()
   const open = useQuery(activeWorkoutSession)
   const finished = useQuery(finishedWorkoutSessions)
@@ -83,27 +92,29 @@ export function TodayPage() {
   return (
     <>
       <div className="px-gutter pb-6 pt-3.5">
-        <header className="mb-[26px] flex items-center justify-between">
-          <Overline>{today}</Overline>
+        <header className="mb-5 flex items-center justify-between">
+          <div>
+            <Overline>{today}</Overline>
+            <h1 className="mt-1 text-[30px] font-bold leading-tight tracking-tight">Today</h1>
+          </div>
           <button
             type="button"
             onClick={() => navigate('/settings/profile')}
             aria-label="Profile"
-            className="flex h-[30px] w-[30px] flex-none items-center justify-center overflow-hidden rounded-full border border-white/10 bg-surface text-soft"
+            className="flex h-touch w-touch flex-none items-center justify-center overflow-hidden rounded-full border border-white/10 bg-surface text-soft"
           >
             {profile?.avatarSeed ? (
               <Avatar
                 seed={String(profile.avatarSeed)}
                 gender={narrowGender(profile.gender)}
-                size={30}
+                size={48}
               />
             ) : (
-              <User size={15} strokeWidth={1.75} />
+              <User size={20} strokeWidth={1.75} />
             )}
           </button>
         </header>
 
-        {/* Stale prompt (if any) renders in-flow here; the live pill is fixed. */}
         {open.length > 1 && (
           <section aria-label="Open workouts" className="mb-5">
             <Overline>Choose an open workout</Overline>
@@ -127,31 +138,124 @@ export function TodayPage() {
         )}
         {active && <ActiveSession key={active.id} session={active} />}
 
-        <WeeklyMomentumCard />
-
-        {lastSession && (
+        {!active && !lastSession && (
           <>
-            <Divider className="mb-5" />
-            <SectionHeader>
+            <section className="relative mb-5 overflow-hidden rounded-3xl border border-accent/20 bg-gradient-to-br from-[#323470] to-surface p-5">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 160 148"
+                className="pointer-events-none absolute -right-4 -top-2 w-[46%] text-accent"
+              >
+                <g transform="rotate(-32 80 74)">
+                  {[42, 55, 68, 81].map((r) => (
+                    <circle
+                      key={r}
+                      cx="80"
+                      cy="74"
+                      r={r}
+                      stroke="currentColor"
+                      fill="none"
+                      opacity=".2"
+                    />
+                  ))}
+                  <rect x="11" y="69" width="138" height="10" rx="4" fill="currentColor" />
+                  {[22, 38, 104, 121].map((x, i) => (
+                    <rect
+                      key={x}
+                      x={x}
+                      y={i === 0 || i === 3 ? 50 : 35}
+                      width="15"
+                      height={i === 0 || i === 3 ? 48 : 78}
+                      rx="6"
+                      fill={i === 0 || i === 3 ? '#7478ec' : '#d7dcff'}
+                      stroke="#272955"
+                      strokeWidth="2"
+                    />
+                  ))}
+                </g>
+              </svg>
+              <h2 className="relative max-w-[62%] text-[26px] font-bold leading-tight tracking-tight">
+                Your first workout
+              </h2>
+              <p className="relative mb-5 mt-4 max-w-[70%] text-sm leading-5 text-soft">
+                Log a set. Next time, see your numbers right beside it.
+              </p>
+              <div
+                role="group"
+                aria-label="Weight unit"
+                className="relative flex gap-1 rounded-control bg-ink/60 p-1"
+              >
+                {(['kg', 'lb'] as const).map((u) => (
+                  <button
+                    type="button"
+                    key={u}
+                    onClick={() => setUnit(u)}
+                    aria-pressed={unit === u}
+                    className={`min-h-touch flex-1 rounded-xl font-semibold ${unit === u ? 'bg-accent text-ink' : 'text-soft'}`}
+                  >
+                    {u === 'kg' ? 'Kilograms' : 'Pounds'}
+                  </button>
+                ))}
+              </div>
+            </section>
+          </>
+        )}
+
+        {!active && lastSession && (
+          <section className="mb-5 rounded-3xl border border-accent/20 bg-gradient-to-br from-[#2b2e58] to-surface p-4">
+            <Overline className="mb-3">
               Last workout ·{' '}
-              {lastSession.startedAt ? formatRelativeDay(lastSession.startedAt) : '—'}
-            </SectionHeader>
+              {lastSession.startedAt ? formatRelativeDay(lastSession.startedAt) : '–'}
+            </Overline>
             <LastWorkoutCard session={lastSession} />
-          </>
+            <button
+              type="button"
+              className="mt-4 flex min-h-touch w-full items-center justify-center gap-2 rounded-control bg-accent/15 text-control font-bold text-accent"
+              onClick={async () => {
+                if (await repeat(lastSession.id)) navigate('/workout')
+              }}
+            >
+              <Repeat2 size={18} />
+              Repeat workout
+            </button>
+          </section>
         )}
-
-        {split.length > 0 && (
-          <>
-            <Divider className="my-5" />
-            <SectionHeader>Muscle split · 7 days</SectionHeader>
-            <div className="flex flex-col gap-[10px]">
-              {split.map((s) => (
-                <SplitBar key={s.key} label={s.label} percent={s.percent} strong={s.strong} />
-              ))}
-            </div>
-          </>
+        {!active && plans.length > 0 && (
+          <ListRow
+            leading={
+              <IconTile>
+                <ClipboardList size={20} />
+              </IconTile>
+            }
+            title={plans[0].name}
+            meta="Latest plan · View routine"
+            onClick={() => navigate('/plans/' + plans[0].id)}
+          />
         )}
-
+        {!active && !lastSession && (
+          <div className="flex flex-col gap-3">
+            <ListRow
+              onClick={() => navigate('/library')}
+              title="Explore exercises"
+              meta="Search or add your own machine"
+              leading={
+                <IconTile>
+                  <Library size={20} />
+                </IconTile>
+              }
+            />
+            <ListRow
+              onClick={() => navigate('/settings?view=restore')}
+              title="Restore data"
+              meta="Use an existing backup"
+              leading={
+                <IconTile>
+                  <Download size={20} />
+                </IconTile>
+              }
+            />
+          </div>
+        )}
         {recent.length > 0 && (
           <>
             <Divider className="my-5" />
@@ -174,19 +278,21 @@ export function TodayPage() {
           </>
         )}
 
-        {!active && (
+        {weekSets.length > 0 && (
           <>
             <Divider className="my-5" />
-            <ListRow
-              onClick={() => navigate('/plans')}
-              leading={
-                <IconTile>
-                  <ClipboardList size={20} strokeWidth={1.75} />
-                </IconTile>
-              }
-              title="Start from a plan"
-              meta="Load a saved routine"
-            />
+            <WeeklyMomentumCard />
+          </>
+        )}
+        {split.length > 0 && (
+          <>
+            <Divider className="my-5" />
+            <SectionHeader>Muscle split · 7 days</SectionHeader>
+            <div className="flex flex-col gap-[10px]">
+              {split.map((s) => (
+                <SplitBar key={s.key} label={s.label} percent={s.percent} strong={s.strong} />
+              ))}
+            </div>
           </>
         )}
       </div>
@@ -290,13 +396,34 @@ function ActiveSession({ session }: { session: WorkoutSessionRow }) {
   }
 
   return (
-    <FloatingAction raised>
-      <ActionPill
-        label={paused ? 'Resume lifting' : 'Continue lifting'}
-        sublabel={`${exercises.length} ${exercises.length === 1 ? 'exercise' : 'exercises'} · ${formatDurationSec(elapsedSec)}`}
-        icon={<ArrowRight size={19} strokeWidth={1.9} />}
+    <>
+      <button
+        type="button"
         onClick={() => navigate('/workout')}
-      />
-    </FloatingAction>
+        className="mb-5 block w-full rounded-3xl border border-accent/20 bg-gradient-to-br from-[#323470] to-surface p-5 text-left"
+      >
+        <span className="flex items-center justify-between text-sm font-semibold text-soft">
+          {paused ? 'Workout paused' : 'Workout in progress'}
+          <ArrowRight size={20} />
+        </span>
+        <span className="my-2 block text-[38px] font-bold leading-tight tracking-tight tnum">
+          {formatDurationSec(elapsedSec)}
+        </span>
+        <span className="block text-sm text-muted">
+          {completedSets.length} {completedSets.length === 1 ? 'set' : 'sets'} logged
+        </span>
+        <span className="mt-3 block truncate border-t border-white/15 pt-3 font-semibold">
+          {exercises.map((e) => e.exerciseName).join(' · ') || 'Add your first exercise'}
+        </span>
+      </button>
+      <FloatingAction raised>
+        <ActionPill
+          label={paused ? 'Resume lifting' : 'Continue lifting'}
+          sublabel={`${exercises.length} ${exercises.length === 1 ? 'exercise' : 'exercises'} · ${formatDurationSec(elapsedSec)}`}
+          icon={<ArrowRight size={19} strokeWidth={1.9} />}
+          onClick={() => navigate('/workout')}
+        />
+      </FloatingAction>
+    </>
   )
 }

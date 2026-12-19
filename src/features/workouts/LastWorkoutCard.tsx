@@ -28,7 +28,7 @@ export function LastWorkoutCard({ session }: { session: WorkoutSessionRow }) {
     durationSec != null ? formatDurationSec(durationSec) : null,
     `${summary.exerciseCount} ${summary.exerciseCount === 1 ? 'exercise' : 'exercises'}`,
     `${summary.setCount} ${summary.setCount === 1 ? 'set' : 'sets'}`,
-    `${formatVolume(summary.volumeKg, unit)} ${unit}`,
+    summary.volumeKg > 0 ? `${formatVolume(summary.volumeKg, unit)} ${unit}` : null,
   ]
     .filter(Boolean)
     .join(' · ')

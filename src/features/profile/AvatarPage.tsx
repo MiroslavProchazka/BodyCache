@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Navigate, useNavigate } from 'react-router-dom'
 import { useQuery } from '@evolu/react'
 import { Check, ChevronLeft, Shuffle } from 'lucide-react'
 import { userProfile } from '@/evolu/queries'
@@ -26,11 +26,9 @@ const STYLES: { value: Gender; label: string }[] = [
 
 /** Customize the seed-based Toon Head avatar (TWEAK T5). Reached from Profile. */
 export function AvatarPage() {
-  const navigate = useNavigate()
   const profile = useQuery(userProfile)[0]
   if (!profile) {
-    navigate('/settings/profile', { replace: true })
-    return null
+    return <Navigate to="/settings/profile" replace />
   }
   return <AvatarInner profile={profile as ProfileRow} />
 }

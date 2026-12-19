@@ -1,9 +1,9 @@
-import { useState, type ReactNode } from 'react'
-import { Minus, Plus, Shuffle } from 'lucide-react'
+import { useState } from 'react'
+import { Shuffle } from 'lucide-react'
 import { GENDERS, type Gender } from '@/evolu/schema'
 import { Overline } from '@/shared/components/Overline'
 import { useUnits } from '@/shared/units/UnitsContext'
-import { toDisplayWeight } from '@/shared/utils/units'
+import { fromDisplayWeight, toDisplayWeight } from '@/shared/utils/units'
 import { randomSeed } from '@/shared/utils/avatar'
 import { genderLabel } from './profile'
 import { Avatar } from './Avatar'
@@ -23,26 +23,39 @@ interface ProfileFormProps {
   onSubmit: (values: ProfileFormValues) => void
 }
 
-/**
- * The profile editor, shared by first-run onboarding and the Settings editor.
- * Weight steps in kg (shown in the active unit, mirroring the set logger);
- * height and age are plain integer steppers. The avatar is generated from a
- * seed the user can shuffle.
- */
 export function ProfileForm({ initial, submitLabel, onSubmit }: ProfileFormProps) {
   const { unit } = useUnits()
   const [name, setName] = useState(initial?.name ?? '')
   const [gender, setGender] = useState<Gender | ''>(initial?.gender ?? '')
-  const [weightKg, setWeightKg] = useState(initial?.weightKg ?? 70)
-  const [heightCm, setHeightCm] = useState(initial?.heightCm ?? 175)
-  const [age, setAge] = useState(initial?.age ?? 30)
+  const [weight, setWeight] = useState(
+    initial?.weightKg ? String(toDisplayWeight(initial.weightKg, unit)) : '',
+  )
+  const [height, setHeight] = useState(initial?.heightCm ? String(initial.heightCm) : '')
+  const [age, setAge] = useState(initial?.age ? String(initial.age) : '')
   const [avatarSeed, setAvatarSeed] = useState(initial?.avatarSeed ?? randomSeed())
-
-  const canSave = name.trim().length > 0 && gender !== ''
-
+  const canSave =
+    name.trim().length > 0 &&
+    gender !== '' &&
+    [height, age].every(
+      (v) => !v || (/^\d+$/.test(v) && Number.isSafeInteger(Number(v)) && Number(v) > 0),
+    ) &&
+    (!weight || (/^\d+([.,]\d+)?$/.test(weight) && Number(weight.replace(',', '.')) > 0))
   const submit = () => {
-    if (!canSave) return
-    onSubmit({ name: name.trim(), gender: gender as Gender, weightKg, heightCm, age, avatarSeed })
+    if (!canSave || !gender) return
+    // Empty measurements use the existing "unset" zero value. Do not round a
+    // stored metric weight just because a profile was opened in pounds.
+    const weightKg =
+      initial?.weightKg && String(toDisplayWeight(initial.weightKg, unit)) === weight
+        ? initial.weightKg
+        : fromDisplayWeight(Number(weight.replace(',', '.')), unit)
+    onSubmit({
+      name: name.trim(),
+      gender,
+      weightKg,
+      heightCm: Number(height),
+      age: Number(age),
+      avatarSeed,
+    })
   }
 
   return (
@@ -53,7 +66,7 @@ export function ProfileForm({ initial, submitLabel, onSubmit }: ProfileFormProps
         <button
           type="button"
           onClick={() => setAvatarSeed(randomSeed())}
-          className="mt-3 inline-flex items-center gap-2 rounded-full border border-white/10 bg-surface px-[14px] py-2 text-[13px] font-semibold text-soft active:scale-[0.97]"
+          className="mt-3 min-h-touch inline-flex items-center gap-2 rounded-full border border-white/10 bg-surface px-[14px] py-2 text-[13px] font-semibold text-soft active:scale-[0.97]"
         >
           <Shuffle size={15} strokeWidth={1.9} />
           Shuffle avatar
@@ -63,6 +76,8 @@ export function ProfileForm({ initial, submitLabel, onSubmit }: ProfileFormProps
       <Overline className="mb-2">Name</Overline>
       <input
         type="text"
+        aria-label="Name"
+        maxLength={100}
         value={name}
         onChange={(e) => setName(e.target.value)}
         placeholder="What should we call you?"
@@ -81,10 +96,8 @@ export function ProfileForm({ initial, submitLabel, onSubmit }: ProfileFormProps
               onClick={() => setGender(g)}
               aria-pressed={active}
               className={[
-                'flex-1 rounded-full border py-[10px] text-center text-[13.5px] font-semibold transition-colors',
-                active
-                  ? 'border-neon bg-neon text-white'
-                  : 'border-transparent bg-inset text-soft',
+                'flex-1 min-h-touch rounded-full border py-[10px] text-center text-[13.5px] font-semibold transition-colors',
+                active ? 'border-neon bg-neon text-white' : 'border-transparent bg-inset text-soft',
               ].join(' ')}
             >
               {genderLabel(g)}
@@ -93,22 +106,33 @@ export function ProfileForm({ initial, submitLabel, onSubmit }: ProfileFormProps
         })}
       </div>
 
-      <Stepper
-        label={`Weight (${unit})`}
-        display={toDisplayWeight(weightKg, unit)}
-        onStep={(dir) => setWeightKg((w) => Math.max(0, Math.round((w + dir) * 10) / 10))}
-      />
-      <Stepper
-        label="Height (cm)"
-        display={heightCm}
-        onStep={(dir) => setHeightCm((h) => Math.max(0, h + dir))}
-      />
-      <Stepper
-        label="Age"
-        display={age}
-        onStep={(dir) => setAge((a) => Math.max(0, a + dir))}
-      />
-
+      <Overline className="mb-2">Measurements · optional</Overline>
+      <div className="grid grid-cols-3 gap-2">
+        {(
+          [
+            [`Weight (${unit})`, weight, setWeight],
+            ['Height (cm)', height, setHeight],
+            ['Age', age, setAge],
+          ] as const
+        ).map(([label, value, set], index) => (
+          <label key={label} className="text-caption font-medium text-muted">
+            {label}
+            <input
+              inputMode={index === 0 ? 'decimal' : 'numeric'}
+              maxLength={8}
+              value={value}
+              onChange={(e) => set(e.target.value)}
+              placeholder="–"
+              className="mt-2 min-h-touch w-full rounded-control bg-inset px-3 text-base tnum text-white"
+            />
+          </label>
+        ))}
+      </div>
+      {!canSave && name.trim() && gender && (
+        <p role="alert" className="mt-2 text-caption text-danger">
+          Use positive numbers and whole years and centimetres, or leave these fields blank.
+        </p>
+      )}
       <button
         type="button"
         onClick={submit}
@@ -118,56 +142,5 @@ export function ProfileForm({ initial, submitLabel, onSubmit }: ProfileFormProps
         {submitLabel}
       </button>
     </div>
-  )
-}
-
-/** One labelled −/+ stepper row used for weight, height and age. */
-function Stepper({
-  label,
-  display,
-  onStep,
-}: {
-  label: string
-  display: ReactNode
-  onStep: (dir: 1 | -1) => void
-}) {
-  return (
-    <div className="mb-[14px] flex items-center justify-between rounded-2xl bg-inset px-[15px] py-[13px]">
-      <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-faint">
-        {label}
-      </span>
-      <div className="flex items-center gap-3">
-        <StepButton onClick={() => onStep(-1)} label={`Decrease ${label}`}>
-          <Minus size={18} strokeWidth={2} />
-        </StepButton>
-        <span className="min-w-[44px] text-center font-display text-[24px] font-semibold tnum text-white">
-          {display}
-        </span>
-        <StepButton onClick={() => onStep(1)} label={`Increase ${label}`}>
-          <Plus size={18} strokeWidth={2} />
-        </StepButton>
-      </div>
-    </div>
-  )
-}
-
-function StepButton({
-  onClick,
-  label,
-  children,
-}: {
-  onClick: () => void
-  label: string
-  children: ReactNode
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={label}
-      className="flex h-10 w-10 flex-none items-center justify-center rounded-full border border-white/10 bg-surface text-white transition-transform active:scale-[0.94]"
-    >
-      {children}
-    </button>
   )
 }

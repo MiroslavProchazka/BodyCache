@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Suspense, useLayoutEffect, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import { BottomNav } from './BottomNav'
 import { ResumeBar } from './ResumeBar'
@@ -14,6 +14,10 @@ const TAB_ROOTS = new Set(['/', '/plans', '/history', '/library', '/settings'])
  */
 export function AppShell({ children }: { children: ReactNode }) {
   const { pathname } = useLocation()
+  const main = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    if (main.current) main.current.scrollTop = 0
+  }, [pathname])
   const showTabBar = TAB_ROOTS.has(pathname)
   const [slot, setSlot] = useState<HTMLDivElement | null>(null)
 
@@ -38,7 +42,10 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div ref={shell} className="app-shell flex flex-col bg-ink text-white">
-      <main className="no-scrollbar relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+      <main
+        ref={main}
+        className="no-scrollbar relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
+      >
         <RestoreSyncBanner />
         <ActionSlot.Provider value={slot}>
           <div className="mx-auto w-full max-w-md">{children}</div>

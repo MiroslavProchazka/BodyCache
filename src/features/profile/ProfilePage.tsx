@@ -9,23 +9,17 @@ import { useToast } from '@/shared/components/Toast'
 import { narrowGender } from './profile'
 import { ProfileForm, type ProfileFormValues } from './ProfileForm'
 
-/** Edit the existing profile (reached from Settings). */
+/** Profiles are optional. Creating one never blocks logging or recovery. */
 export function ProfilePage() {
   const navigate = useNavigate()
   const { showToast } = useToast()
-  const { updateProfile } = useBodyCacheMutations()
+  const { createProfile, updateProfile } = useBodyCacheMutations()
   const profile = useQuery(userProfile)[0]
 
-  if (!profile) {
-    // The root gate guarantees a profile before the app renders; this is only a
-    // defensive fallback.
-    navigate('/settings', { replace: true })
-    return null
-  }
-
   const handleSubmit = (values: ProfileFormValues) => {
-    updateProfile(profile.id as ProfileId, values)
-    showToast('Profile updated')
+    const saved = profile ? updateProfile(profile.id as ProfileId, values) : createProfile(values)
+    if (!saved.ok) return showToast('Check the profile fields and try again')
+    showToast(profile ? 'Profile updated' : 'Profile created')
     navigate('/settings')
   }
 
@@ -36,27 +30,33 @@ export function ProfilePage() {
           <ChevronLeft size={18} strokeWidth={1.75} />
         </CircleButton>
         <h1 className="min-w-0 flex-1 truncate font-display text-[22px] font-semibold tracking-[-0.02em] text-white">
-          Edit profile
+          {profile ? 'Edit profile' : 'Create profile'}
         </h1>
-        <button
-          type="button"
-          onClick={() => navigate('/settings/avatar')}
-          className="flex-none text-[13px] font-semibold text-accent"
-        >
-          Avatar
-        </button>
+        {profile && (
+          <button
+            type="button"
+            onClick={() => navigate('/settings/avatar')}
+            className="flex-none text-[13px] font-semibold text-accent"
+          >
+            Avatar
+          </button>
+        )}
       </header>
       <ProfileForm
         submitLabel="Save profile"
         onSubmit={handleSubmit}
-        initial={{
-          name: profile.name ?? '',
-          gender: narrowGender(profile.gender),
-          weightKg: profile.weightKg ?? undefined,
-          heightCm: profile.heightCm ?? undefined,
-          age: profile.age ?? undefined,
-          avatarSeed: profile.avatarSeed ?? undefined,
-        }}
+        initial={
+          profile
+            ? {
+                name: profile.name ?? '',
+                gender: narrowGender(profile.gender),
+                weightKg: profile.weightKg ?? undefined,
+                heightCm: profile.heightCm ?? undefined,
+                age: profile.age ?? undefined,
+                avatarSeed: profile.avatarSeed ?? undefined,
+              }
+            : undefined
+        }
       />
     </div>
   )
