@@ -12,6 +12,7 @@ import { buildIndexes } from './indexes'
  * string), or set it to an empty string to stay fully local-only (no sync).
  */
 const RELAY_URL = import.meta.env.VITE_EVOLU_RELAY_URL ?? 'wss://free.evoluhq.com'
+export const relayEnabled = Boolean(RELAY_URL)
 
 /**
  * Transports for the app owner. A WebSocket relay when configured, otherwise

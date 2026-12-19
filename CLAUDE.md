@@ -57,7 +57,7 @@ auto-generates a program — it just remembers the one *you* set up.
   honest connectivity proxy, never a "synced" guarantee, and keep its copy
   accordingly.
 - **Relay hardening (learned).** Cross-origin isolation headers (`COOP:
-  same-origin` + `COEP: require-corp`) must be set in *all* environments — the
+  same-origin` + `COEP: credentialless`) must be set in *all* environments — the
   Vite dev/preview servers (`vite.config.ts`) **and** production (`vercel.json`);
   a deploy without them runs un-isolated and can behave differently from local.
   The default `wss://free.evoluhq.com` is Evolu's shared best-effort relay (no
@@ -150,8 +150,7 @@ with an empty selection (no accidental bulk-add of the whole catalog).
 - `npm run dev` — Vite dev server.
 - `npm run build` — `tsc -b && vite build` (typecheck + production build).
 - `npm run preview` — preview the production build.
-- Install note: a peer-dependency mismatch (`@evolu/react` wants React ≥19,
-  project is on React 18) currently requires `npm install --legacy-peer-deps`.
+- Use `npm ci` with the repository .npmrc for consistent peer resolution on React 19.
 
 ## Plans (Phase D)
 

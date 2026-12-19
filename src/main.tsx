@@ -5,13 +5,6 @@ import { Providers } from './app/providers'
 
 if (typeof window !== 'undefined') {
   if ('serviceWorker' in navigator) {
-    let reloadedForFreshServiceWorker = false
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (reloadedForFreshServiceWorker) return
-      reloadedForFreshServiceWorker = true
-      window.location.reload()
-    })
-
     window.addEventListener('load', () => {
       navigator.serviceWorker
         .getRegistration()
@@ -26,8 +19,17 @@ if (typeof window !== 'undefined') {
   // reloading would only loop into a blank screen instead of letting the
   // cached shell render.
   window.addEventListener('vite:preloadError', (event) => {
+    if (!navigator.onLine || window.location.pathname.startsWith('/workout')) return
+    try {
+      const key = 'bodycache:preload-retry'
+      const last = Number(sessionStorage.getItem(key))
+      if (Date.now() - last < 60000) return
+      sessionStorage.setItem(key, String(Date.now()))
+    } catch {
+      return
+    }
     event.preventDefault()
-    if (navigator.onLine) window.location.reload()
+    window.location.reload()
   })
 }
 

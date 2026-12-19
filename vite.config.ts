@@ -34,13 +34,14 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
+      // Activate after old tabs close so an update can't interrupt a set.
+      registerType: 'prompt',
       manifest: {
         name: 'BodyCache',
         short_name: 'BodyCache',
         description: 'Your workout memory',
-        theme_color: '#494fdf',
-        background_color: '#000000',
+        theme_color: '#0b0c11',
+        background_color: '#0b0c11',
         display: 'standalone',
         orientation: 'portrait',
         icons: [
@@ -57,7 +58,7 @@ export default defineConfig({
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         cleanupOutdatedCaches: true,
         clientsClaim: true,
-        skipWaiting: true,
+        skipWaiting: false,
       },
     }),
   ],
