@@ -3,10 +3,11 @@ import { useQuery } from '@evolu/react'
 import { evolu } from '@/evolu/evolu'
 import { setsForWorkoutExercise } from '@/evolu/queries'
 import { useBodyCacheMutations } from '@/evolu/mutations'
-import type { SessionExerciseRow } from '@/evolu/rows'
+import type { SessionExerciseRow, ExerciseSetRow } from '@/evolu/rows'
 import type { ExerciseId, ExerciseType, WorkoutExerciseId, WorkoutSessionId } from '@/evolu/schema'
 import type { HistorySet } from '@/shared/utils/exerciseStats'
 import { useRestTimer } from '@/shared/rest/RestTimerContext'
+import { progressSeed, readRule, storeRule, type ProgressionRule } from './progression'
 import { SET_FIELDS } from './setFields'
 import {
   draftKey,
@@ -26,8 +27,10 @@ const next = (rows: DraftRow[]) =>
     0,
     rows.findIndex((r) => !r.id || r.planned),
   )
+// An explicitly edited new row stays a draft even when a later rule happens
+// to suggest exactly those values. Only untouched slots share the seed object.
 const changes = (rows: DraftRow[], seed: DraftRow[]) =>
-  rows.filter((r, i) => !sameValues(r, seed[i]))
+  rows.filter((r, i) => (r.id ? !sameValues(r, seed[i]) : r !== seed[i]))
 
 /**
  * Older editors treat omitted persisted rows as explicit removals. Keep all
@@ -54,11 +57,23 @@ export function useSetEditor({ sessionId, exerciseId, initialId, entries, previo
   const [entryId, setEntryId] = useState(initialId)
   const live = useQuery(setsForWorkoutExercise(entryId ?? ('' as WorkoutExerciseId)))
   const key = draftKey(sessionId, exerciseId, entryId)
+  const [rule, setRule] = useState(() => readRule(exerciseId, type))
+  const buildSeed = (sets: readonly ExerciseSetRow[], current: ProgressionRule | null) => {
+    const base = seedLog(sets, fields, previous)
+    const seed = progressSeed(base, previous, current)
+    return { seed, suggested: seed !== base }
+  }
   const [state, setState] = useState(() => {
-    const seed = seedLog(live, fields, previous)
+    const { seed, suggested } = buildSeed(live, rule)
     const rows = overlayDrafts(seed, loadDraft(key, live, fields) ?? [])
-    const dirty = rows.findIndex((r, i) => !sameValues(r, seed[i]))
-    return { rows, seed, revision: setRevision(live), selected: dirty < 0 ? next(rows) : dirty }
+    const dirty = rows.indexOf(changes(rows, seed)[0])
+    return {
+      rows,
+      seed,
+      suggested,
+      revision: setRevision(live),
+      selected: dirty < 0 ? next(rows) : dirty,
+    }
   })
   const { rows, seed, revision, selected } = state
   const row = rows[selected]
@@ -90,6 +105,14 @@ export function useSetEditor({ sessionId, exerciseId, initialId, entries, previo
     }
   }, [])
   const dirty = changes(rows, seed)
+  const changeRule = (updated: ProgressionRule | null) => {
+    if (busy.current || revision !== setRevision(live) || !storeRule(exerciseId, updated))
+      return false
+    const { seed: nextSeed, suggested } = buildSeed(live, updated)
+    setRule(updated)
+    setState({ ...state, suggested, seed: nextSeed, rows: overlayDrafts(nextSeed, dirty) })
+    return true
+  }
   const persist = (newRows: DraftRow[]) => {
     setStorageError(!storeDraft(key, snapshot(newRows, seed), revision))
   }
@@ -173,7 +196,7 @@ export function useSetEditor({ sessionId, exerciseId, initialId, entries, previo
       const removed = action === 'remove' || (action === 'undo' && !undo?.patch)
       const position = fresh.findIndex((s) => s.id === affected)
       if ((position === -1) !== removed) throw new Error()
-      const newSeed = seedLog(fresh, fields, previous)
+      const { seed: newSeed, suggested } = buildSeed(fresh, rule)
       const pending = dirty.filter((r) => (action === 'undo' ? r.id !== affected : r !== row))
       // Undoing a new set should recover what was typed, unless a newer
       // unsaved set already occupies that slot. Never overwrite the newer draft.
@@ -192,6 +215,7 @@ export function useSetEditor({ sessionId, exerciseId, initialId, entries, previo
       setState({
         rows: newRows,
         seed: newSeed,
+        suggested,
         revision: newRevision,
         selected: action === 'undo' && position >= 0 ? position : next(newRows),
       })
@@ -213,6 +237,9 @@ export function useSetEditor({ sessionId, exerciseId, initialId, entries, previo
   }
 
   return {
+    rule,
+    changeRule,
+    suggested: state.suggested && !row.id && !dirty.includes(row),
     entryId,
     fields,
     rows,

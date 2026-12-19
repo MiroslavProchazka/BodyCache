@@ -47,8 +47,31 @@ vi.mock('react-router-dom', () => ({
 vi.mock('./useActiveWorkout', () => ({
   useActiveWorkout: () => ({ id: 'session', startedAt: '2026-03-01T10:00:00Z' }),
 }))
+vi.mock('@/features/gyms/MachineSummary', () => ({ MachineSummary: () => null }))
 vi.mock('@/evolu/queries', () => ({
-  exerciseById: () => [{ type, name: 'Press' }],
+  allExercises: [
+    { id: 'press', name: 'Press', type: 'strength', bodyPart: 'chest', equipment: 'machine' },
+    {
+      id: 'another',
+      name: 'Another press',
+      type: 'strength',
+      bodyPart: 'chest',
+      equipment: 'machine',
+    },
+    {
+      id: 'away',
+      name: 'Away press',
+      type: 'strength',
+      bodyPart: 'chest',
+      equipment: 'cable',
+      gymId: 'away',
+    },
+    { id: 'leg', name: 'Leg curl', type: 'strength', bodyPart: 'legs', equipment: 'machine' },
+    { id: 'cable', name: 'Cable cross', type: 'strength', bodyPart: 'chest', equipment: 'cable' },
+  ],
+  exerciseById: () => [
+    { id: 'press', gymId: 'home', type, name: 'Press', bodyPart: 'chest', equipment: 'machine' },
+  ],
   sessionExercises: () => entries,
   setsForWorkoutExercise: (id: string) => sets[id] ?? [],
   completedSetsForExercise: () => history,
@@ -329,5 +352,149 @@ describe('workout logger', () => {
       expect.objectContaining({ durationSec: 150 }),
       expect.any(Function),
     )
+  })
+})
+
+describe('gym choices', () => {
+  const reps = () => screen.getByLabelText<HTMLInputElement>('Reps').value
+  const enter = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } })
+  const rule = (unit = 'kg', step = '2,5') => {
+    click(/Progression/)
+    enter('Min reps', '6')
+    enter('Max reps', '9')
+    enter('Add ' + unit, step)
+    click('Enable progression')
+  }
+  beforeEach(() => {
+    sets.second = []
+    history = [{ ...set('prior', 20), sessionId: 'old', sessionStartedAt: '2026-02-01T10:00:00Z' }]
+  })
+
+  it('starts disabled and progresses only the matching set from last time, with an explicit opt-out', () => {
+    const page = render(<LogExercisePage />)
+    expect(reps()).toEqual('8')
+    rule()
+    expect(reps()).toEqual('9')
+    expect(screen.getByText('Suggested · Progression')).toBeTruthy()
+    expect(mutations.addSet).not.toHaveBeenCalled()
+    page.unmount()
+    render(<LogExercisePage />)
+    expect(reps()).toEqual('9')
+    click(/Progression/)
+    click('Turn off')
+    expect(reps()).toEqual('8')
+    expect(screen.queryByText('Suggested · Progression')).toBeNull()
+  })
+  it('adds weight when the threshold is reached and converts pounds back to kg', () => {
+    unit = 'lb'
+    history = [
+      { ...set('prior', 20), reps: 9, sessionId: 'old', sessionStartedAt: '2026-02-01T10:00:00Z' },
+    ]
+    render(<LogExercisePage />)
+    rule('lb', '5')
+    expect(screen.getByLabelText<HTMLInputElement>('Weight (lb)').value).toBe('49')
+    expect(reps()).toEqual('6')
+    click('Complete set 1')
+    expect(mutations.addSet).toHaveBeenCalledWith(
+      'second',
+      expect.objectContaining({ reps: 6, weightKg: 22.2 }),
+      expect.any(Function),
+    )
+  })
+  it('never applies a rule to saved rows, plan targets, or a restored manual draft', () => {
+    sets.second = [set('target', 22, null), set('saved', 33)]
+    const page = render(<LogExercisePage />)
+    rule()
+    expect(weights()).toEqual(['22'])
+    expect(reps()).toBe('8')
+    click('Edit set 2')
+    expect(weights()).toEqual(['33'])
+    expect(reps()).toBe('8')
+    expect(mutations.updateSet).not.toHaveBeenCalled()
+    page.unmount()
+    sets.second = []
+    const next = render(<LogExercisePage />)
+    enter('Reps', '11')
+    next.unmount()
+    render(<LogExercisePage />)
+    click(/Progression/)
+    click('Turn off')
+    expect(reps()).toBe('11')
+  })
+  it('preserves a draft even if a new rule happens to suggest identical reps', () => {
+    const page = render(<LogExercisePage />)
+    enter('Reps', '9')
+    rule()
+    page.unmount()
+    render(<LogExercisePage />)
+    click(/Progression/)
+    click('Turn off')
+    expect(reps()).toEqual('9')
+    expect(screen.getByText('Unsaved draft')).toBeTruthy()
+    click('Discard changes')
+    expect(reps()).toEqual('8')
+  })
+  it('adds weight to bodyweight sets at the threshold and does not compound the next set', async () => {
+    type = 'bodyweight'
+    history = [
+      {
+        ...set('prior', 0),
+        reps: 9,
+        addedWeightKg: null,
+        sessionId: 'old',
+        sessionStartedAt: '2026-02-01T10:00:00Z',
+      },
+    ]
+    render(<LogExercisePage />)
+    rule()
+    expect(reps()).toBe('6')
+    click('Complete set 1')
+    expect(mutations.addSet).toHaveBeenCalledWith(
+      'second',
+      expect.objectContaining({ reps: 6, addedWeightKg: 2.5 }),
+      expect.any(Function),
+    )
+    sets.second = [{ ...set('inserted', 0), reps: 6 }]
+    await act(async () => mutations.addSet.mock.calls[0][2]())
+    expect(reps()).toBe('6')
+    expect(screen.queryByText('Suggested · Progression')).toBeNull()
+  })
+  it('rejects invalid rules and ignores special sets', () => {
+    history = [
+      {
+        ...set('prior', 20),
+        setType: 'warmup',
+        sessionId: 'old',
+        sessionStartedAt: '2026-02-01T10:00:00Z',
+      },
+    ]
+    render(<LogExercisePage />)
+    rule('kg', '-2')
+    expect(screen.getByRole('alert')).toBeTruthy()
+    enter('Add kg', '2.5')
+    click('Enable progression')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(reps()).toBe('8')
+  })
+  it('offers same-part alternatives, routes to quick logging and leaves the original draft intact', () => {
+    render(<LogExercisePage />)
+    click('Increase Weight')
+    click(/Machine busy/)
+    expect(screen.queryByText('Leg curl')).toBeNull()
+    expect(screen.queryByText('Away press')).toBeNull()
+    expect(
+      screen.getAllByRole('button', { name: /^Log / }).map((b) => b.getAttribute('aria-label')),
+    ).toEqual(['Log Cable cross', 'Log Another press'])
+    expect(screen.queryByRole('button', { name: 'Log Press' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Complete set 1' })).toBeNull()
+    click('Return to Press')
+    expect(weights()).toEqual(['22.5'])
+    click(/Machine busy/)
+    click('Log Cable cross')
+    expect(navigate).toHaveBeenCalledWith('/workout/log/cable')
+    expect(mutations.addExerciseToWorkout).not.toHaveBeenCalled()
+    expect(mutations.removeSet).not.toHaveBeenCalled()
+    expect(window.localStorage.getItem(draftKey('session', 'press', 'second'))).toContain('22.5')
   })
 })

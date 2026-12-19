@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@evolu/react'
 import {
@@ -27,6 +27,9 @@ import {
   isPersonalRecord,
   workingSets,
 } from '@/shared/utils/exerciseStats'
+import { MachineSummary } from '@/features/gyms/MachineSummary'
+import { BusyMachine } from './BusyMachine'
+import { ProgressionControl } from './ProgressionControl'
 import { PrBadge } from '@/features/exercises/PrBadge'
 import { toHistorySets } from '@/features/exercises/history'
 import { draftKey, type DraftRow } from './logDraft'
@@ -90,22 +93,27 @@ function LogInner({
         ? matches[0].id
         : undefined,
   )
-  const allSets = toHistorySets(useQuery(completedSetsForExercise(exerciseId)))
-  const history = allSets.filter(
-    (s) =>
-      s.sessionId !== sessionId && Date.parse(s.sessionStartedAt) < Date.parse(startedAt ?? ''),
-  )
+  const completed = useQuery(completedSetsForExercise(exerciseId))
   const type = (exercise?.type as ExerciseType) ?? 'strength'
-  const prev = previousSession(history)
-
-  // Only award the best persisted set across this workout's blocks. A first
-  // workout is a baseline. Later workouts never affect an older record.
-  const priorSets = workingSets(history)
-  const best = bestSet(workingSets(allSets.filter((s) => s.sessionId === sessionId)), type)
-  const record =
-    best && (best.weightKg ?? 0) > 0 && priorSets.length && isPersonalRecord(best, priorSets, type)
-      ? best
-      : null
+  const { prev, record, history } = useMemo(() => {
+    const allSets = toHistorySets(completed)
+    const cutoff = Date.parse(startedAt ?? '')
+    const history = allSets.filter(
+      (s) => s.sessionId !== sessionId && Date.parse(s.sessionStartedAt) < cutoff,
+    )
+    const prev = previousSession(history)
+    // Only completed working sets in earlier workouts can establish the baseline.
+    const priorSets = workingSets(history)
+    const best = bestSet(workingSets(allSets.filter((s) => s.sessionId === sessionId)), type)
+    const record =
+      best &&
+      (best.weightKg ?? 0) > 0 &&
+      priorSets.length &&
+      isPersonalRecord(best, priorSets, type)
+        ? best
+        : null
+    return { prev, record, history }
+  }, [completed, startedAt, sessionId, type])
 
   const editor = useSetEditor({
     sessionId,
@@ -118,7 +126,9 @@ function LogInner({
   const { entryId, fields, rows, row, selected, saving, dirty, rest } = editor
   const editing = !!row.id && !row.planned
   const changed = dirty.includes(row)
+  const [alternatives, setAlternatives] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const groups = useMemo(() => (historyOpen ? groupSessions(history) : []), [historyOpen, history])
   const [remove, setRemove] = useState(false)
   const [options, setOptions] = useState(false)
   const activeRow = useRef<HTMLButtonElement>(null)
@@ -195,13 +205,26 @@ function LogInner({
           type="button"
           className="flex min-h-touch min-w-touch items-center justify-center gap-1 text-sm font-semibold text-accent"
           aria-expanded={historyOpen}
-          onClick={() => setHistoryOpen(!historyOpen)}
+          onClick={() => {
+            setAlternatives(false)
+            setHistoryOpen(!historyOpen)
+          }}
         >
           <History size={17} aria-hidden="true" />
           History
         </button>
       </header>
-      {note && (
+      <MachineSummary exerciseId={exerciseId} />
+      <BusyMachine
+        open={alternatives}
+        onToggle={() => {
+          setHistoryOpen(false)
+          setAlternatives(!alternatives)
+        }}
+        exercise={exercise}
+        disabled={saving || editor.storageError}
+      />
+      {!alternatives && note && (
         <details className="mt-2 break-words text-sm text-muted">
           <summary className="min-h-touch cursor-pointer py-3 font-semibold">
             Exercise notes
@@ -215,7 +238,7 @@ function LogInner({
           className="my-3 max-h-64 overflow-auto rounded-control bg-surface px-4 pt-3 text-sm"
         >
           {!prev && <p>No previous workouts.</p>}
-          {groupSessions(history).map((group) => (
+          {groups.map((group) => (
             <div className="mb-3" key={group.sessionId}>
               <h2 className="mb-1 font-semibold text-muted">
                 {formatRelativeDay(group.startedAt)}
@@ -237,10 +260,10 @@ function LogInner({
           </button>
         </section>
       )}
-      <fieldset disabled={saving} className="min-w-0">
+      <fieldset hidden={alternatives} disabled={saving || alternatives} className="min-w-0">
         <div
           className={
-            columns + ' mb-1 mt-5 text-caption font-semibold uppercase tracking-wide text-muted'
+            columns + ' mb-1 mt-1 text-caption font-semibold uppercase tracking-wide text-muted'
           }
         >
           <span>Set</span>
@@ -291,7 +314,15 @@ function LogInner({
           <div className="mb-2 flex items-center justify-between">
             <h2 className="font-display text-base font-bold">Set {selected + 1}</h2>
             <span className="text-caption font-semibold text-muted">
-              {changed ? 'Draft' : editing ? 'Completed' : row.planned ? 'Plan target' : 'Next set'}
+              {changed
+                ? 'Draft'
+                : editing
+                  ? 'Completed'
+                  : row.planned
+                    ? 'Plan target'
+                    : editor.suggested
+                      ? 'Suggested · Progression'
+                      : 'Next set'}
             </span>
           </div>
           <div className="divide-y divide-divider">
@@ -377,6 +408,14 @@ function LogInner({
             Rest now
           </button>
         </div>
+        {(type === 'strength' || type === 'bodyweight') && (
+          <ProgressionControl
+            rule={editor.rule}
+            type={type}
+            unit={unit}
+            onChange={editor.changeRule}
+          />
+        )}
         {!!dirty.length && (
           <div className="flex flex-wrap items-center justify-between gap-1 text-sm">
             <span className="text-muted">Unsaved draft</span>
@@ -395,48 +434,56 @@ function LogInner({
           Local draft unavailable. Save before leaving this screen.
         </p>
       )}
-      <FloatingAction className="flex-col">
-        {editor.error && (
-          <p role="alert" className="text-sm text-danger">
-            {editor.error}
-          </p>
-        )}
-        <div className="flex gap-2">
-          {editor.undo && (
-            <Button
-              variant="secondary"
-              className="!px-3"
-              disabled={saving}
-              onClick={() => void editor.commit('undo')}
-            >
-              <Undo2 size={17} aria-hidden="true" />
-              Undo
-            </Button>
-          )}
-          <Button
-            className="min-w-0 flex-1 !px-2 !py-4"
-            disabled={saving}
-            onClick={(event) => {
-              // A fast local acknowledgement can enable the next set within a double click.
-              if (event.detail > 1) return
-              if (editing && !changed) editor.select(rows.findIndex((r) => !r.id || r.planned))
-              else {
-                setOptions(false)
-                void editor.commit('save')
-              }
-            }}
-          >
-            <Check size={18} aria-hidden="true" />
-            {saving
-              ? 'Saving…'
-              : editing
-                ? changed
-                  ? 'Save changes'
-                  : 'Next set'
-                : 'Complete set ' + (selected + 1)}
+      {alternatives ? (
+        <FloatingAction>
+          <Button fullWidth variant="secondary" onClick={() => setAlternatives(false)}>
+            Return to {exercise.name}
           </Button>
-        </div>
-      </FloatingAction>
+        </FloatingAction>
+      ) : (
+        <FloatingAction className="flex-col">
+          {editor.error && (
+            <p role="alert" className="text-sm text-danger">
+              {editor.error}
+            </p>
+          )}
+          <div className="flex gap-2">
+            {editor.undo && (
+              <Button
+                variant="secondary"
+                className="!px-3"
+                disabled={saving}
+                onClick={() => void editor.commit('undo')}
+              >
+                <Undo2 size={17} aria-hidden="true" />
+                Undo
+              </Button>
+            )}
+            <Button
+              className="min-w-0 flex-1 !px-2 !py-4"
+              disabled={saving}
+              onClick={(event) => {
+                // A fast local acknowledgement can enable the next set within a double click.
+                if (event.detail > 1) return
+                if (editing && !changed) editor.select(rows.findIndex((r) => !r.id || r.planned))
+                else {
+                  setOptions(false)
+                  void editor.commit('save')
+                }
+              }}
+            >
+              <Check size={18} aria-hidden="true" />
+              {saving
+                ? 'Saving…'
+                : editing
+                  ? changed
+                    ? 'Save changes'
+                    : 'Next set'
+                  : 'Complete set ' + (selected + 1)}
+            </Button>
+          </div>
+        </FloatingAction>
+      )}
       <ConfirmSheet
         open={remove}
         title={'Remove set ' + (selected + 1) + '?'}
