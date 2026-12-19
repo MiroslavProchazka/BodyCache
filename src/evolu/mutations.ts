@@ -182,8 +182,7 @@ export const useBodyCacheMutations = () => {
     update('exercise', { id, ...patch })
 
   /** Soft-delete via Evolu's `isDeleted` system column. */
-  const softDeleteExercise = (id: ExerciseId) =>
-    update('exercise', { id, isDeleted: 1 })
+  const softDeleteExercise = (id: ExerciseId) => update('exercise', { id, isDeleted: 1 })
 
   /**
    * Insert photo metadata for an exercise. The binary itself lives in
@@ -202,16 +201,20 @@ export const useBodyCacheMutations = () => {
   const setPrimaryPhoto = (id: ExerciseId, primaryPhotoId: ExercisePhotoId) =>
     update('exercise', { id, primaryPhotoId })
 
-  const startWorkoutSession = () => {
+  const startWorkoutSession = (onComplete?: () => void) => {
     const now = new Date().toISOString()
-    return insert('workoutSession', {
-      startedAt: now,
-      date: now,
-      status: 'active',
-      // The first active interval begins at start; no time banked yet.
-      resumedAt: now,
-      pausedTotalSec: 0,
-    })
+    return insert(
+      'workoutSession',
+      {
+        startedAt: now,
+        date: now,
+        status: 'active',
+        // The first active interval begins at start; no time banked yet.
+        resumedAt: now,
+        pausedTotalSec: 0,
+      },
+      { onComplete },
+    )
   }
 
   /**
@@ -240,14 +243,18 @@ export const useBodyCacheMutations = () => {
    * `activeElapsedSec`); storing it as `pausedTotalSec` lets recaps show the
    * worked duration excluding any paused stretches.
    */
-  const finishWorkoutSession = (id: WorkoutSessionId, activeSec: number) =>
-    update('workoutSession', {
-      id,
-      status: 'finished',
-      finishedAt: new Date().toISOString(),
-      pausedTotalSec: Math.max(0, Math.floor(activeSec)),
-      resumedAt: null,
-    })
+  const finishWorkoutSession = (id: WorkoutSessionId, activeSec: number, onComplete?: () => void) =>
+    update(
+      'workoutSession',
+      {
+        id,
+        status: 'finished',
+        finishedAt: new Date().toISOString(),
+        pausedTotalSec: Math.max(0, Math.floor(activeSec)),
+        resumedAt: null,
+      },
+      { onComplete },
+    )
 
   const addExerciseToWorkout = (
     sessionId: WorkoutSessionId,
@@ -270,28 +277,36 @@ export const useBodyCacheMutations = () => {
   const setWorkoutExerciseSuperset = (id: WorkoutExerciseId, supersetGroup: string | null) =>
     update('workoutExercise', { id, supersetGroup })
 
-  const addSet = (workoutExerciseId: WorkoutExerciseId, setData: AddSetInput) =>
-    insert('exerciseSet', {
-      workoutExerciseId,
-      orderIndex: setData.orderIndex,
-      completedAt: setData.completedAt ?? null,
-      weightKg: setData.weightKg ?? null,
-      reps: setData.reps ?? null,
-      addedWeightKg: setData.addedWeightKg ?? null,
-      assistanceWeightKg: setData.assistanceWeightKg ?? null,
-      durationSec: setData.durationSec ?? null,
-      distanceMeters: setData.distanceMeters ?? null,
-      elevationMeters: setData.elevationMeters ?? null,
-      inclinePercent: setData.inclinePercent ?? null,
-      speedKmh: setData.speedKmh ?? null,
-      resistanceLevel: setData.resistanceLevel ?? null,
-      rpe: setData.rpe ?? null,
-      setType: setData.setType ?? null,
-      notes: setData.notes ?? null,
-    })
+  const addSet = (
+    workoutExerciseId: WorkoutExerciseId,
+    setData: AddSetInput,
+    onComplete?: () => void,
+  ) =>
+    insert(
+      'exerciseSet',
+      {
+        workoutExerciseId,
+        orderIndex: setData.orderIndex,
+        completedAt: setData.completedAt ?? null,
+        weightKg: setData.weightKg ?? null,
+        reps: setData.reps ?? null,
+        addedWeightKg: setData.addedWeightKg ?? null,
+        assistanceWeightKg: setData.assistanceWeightKg ?? null,
+        durationSec: setData.durationSec ?? null,
+        distanceMeters: setData.distanceMeters ?? null,
+        elevationMeters: setData.elevationMeters ?? null,
+        inclinePercent: setData.inclinePercent ?? null,
+        speedKmh: setData.speedKmh ?? null,
+        resistanceLevel: setData.resistanceLevel ?? null,
+        rpe: setData.rpe ?? null,
+        setType: setData.setType ?? null,
+        notes: setData.notes ?? null,
+      },
+      onComplete ? { onComplete } : undefined,
+    )
 
-  const updateSet = (id: ExerciseSetId, patch: UpdateSetPatch) =>
-    update('exerciseSet', { id, ...patch })
+  const updateSet = (id: ExerciseSetId, patch: UpdateSetPatch, onComplete?: () => void) =>
+    update('exerciseSet', { id, ...patch }, onComplete ? { onComplete } : undefined)
 
   /** Toggle a set's completion. Stamps `completedAt` (now) or clears it. */
   const setSetCompleted = (id: ExerciseSetId, completed: boolean) =>
@@ -300,15 +315,15 @@ export const useBodyCacheMutations = () => {
       completedAt: completed ? new Date().toISOString() : null,
     })
 
-  const removeSet = (id: ExerciseSetId) =>
-    update('exerciseSet', { id, isDeleted: 1 })
+  const removeSet = (id: ExerciseSetId, onComplete?: () => void) =>
+    update('exerciseSet', { id, isDeleted: 1 }, onComplete ? { onComplete } : undefined)
 
   const removeExerciseFromWorkout = (id: WorkoutExerciseId) =>
     update('workoutExercise', { id, isDeleted: 1 })
 
   /** Discard an in-progress session (e.g. started by mistake). */
-  const discardWorkoutSession = (id: WorkoutSessionId) =>
-    update('workoutSession', { id, isDeleted: 1 })
+  const discardWorkoutSession = (id: WorkoutSessionId, onComplete?: () => void) =>
+    update('workoutSession', { id, isDeleted: 1 }, { onComplete })
 
   // --- Plans (routines) ---------------------------------------------------
 

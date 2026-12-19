@@ -37,21 +37,15 @@ const planStatusValue = (value: PlanStatus): typeof Evolu.NonEmptyString100.Type
  * pick if two devices ever created one before syncing.
  */
 export const userProfile = evolu.createQuery((db) =>
-  db
-    .selectFrom('profile')
-    .selectAll()
-    .where('isDeleted', 'is', null)
-    .orderBy('createdAt')
-    .limit(1),
+  db.selectFrom('profile').selectAll().where('isDeleted', 'is', null).orderBy('createdAt').limit(1),
 )
+
+/** Include archived definitions for workouts that still reference them. */
+export const backupExercises = evolu.createQuery((db) => db.selectFrom('exercise').selectAll())
 
 /** All non-deleted exercises, ordered by name. */
 export const allExercises = evolu.createQuery((db) =>
-  db
-    .selectFrom('exercise')
-    .selectAll()
-    .where('isDeleted', 'is', null)
-    .orderBy('name'),
+  db.selectFrom('exercise').selectAll().where('isDeleted', 'is', null).orderBy('name'),
 )
 
 /**
@@ -92,21 +86,13 @@ export const allPlanSets = evolu.createQuery((db) =>
 /** A single exercise by id (non-deleted). */
 export const exerciseById = (id: ExerciseId) =>
   evolu.createQuery((db) =>
-    db
-      .selectFrom('exercise')
-      .selectAll()
-      .where('id', '=', id)
-      .where('isDeleted', 'is', null),
+    db.selectFrom('exercise').selectAll().where('id', '=', id).where('isDeleted', 'is', null),
   )
 
 /** A single photo by id (non-deleted). */
 export const photoById = (id: ExercisePhotoId) =>
   evolu.createQuery((db) =>
-    db
-      .selectFrom('exercisePhoto')
-      .selectAll()
-      .where('id', '=', id)
-      .where('isDeleted', 'is', null),
+    db.selectFrom('exercisePhoto').selectAll().where('id', '=', id).where('isDeleted', 'is', null),
   )
 
 /** All photos for an exercise, newest first. */
@@ -121,7 +107,7 @@ export const photosForExercise = (exerciseId: ExerciseId) =>
   )
 
 /**
- * Most recent in-progress session — either actively running or paused. Paused
+ * All in-progress sessions, most recent first — either actively running or paused. Paused
  * sessions must still surface so the user can resume (or discard) them, so this
  * matches both statuses rather than 'active' alone.
  */
@@ -132,7 +118,7 @@ export const activeWorkoutSession = evolu.createQuery((db) =>
     .where('isDeleted', 'is', null)
     .where('status', 'in', [status('active'), status('paused')])
     .orderBy('startedAt', 'desc')
-    .limit(1),
+    .orderBy('id', 'desc'),
 )
 
 /** Exercises within a session, in order. */
@@ -222,16 +208,8 @@ export const completedSetsForExercise = (exerciseId: ExerciseId) =>
   evolu.createQuery((db) =>
     db
       .selectFrom('exerciseSet')
-      .innerJoin(
-        'workoutExercise',
-        'workoutExercise.id',
-        'exerciseSet.workoutExerciseId',
-      )
-      .innerJoin(
-        'workoutSession',
-        'workoutSession.id',
-        'workoutExercise.workoutSessionId',
-      )
+      .innerJoin('workoutExercise', 'workoutExercise.id', 'exerciseSet.workoutExerciseId')
+      .innerJoin('workoutSession', 'workoutSession.id', 'workoutExercise.workoutSessionId')
       .where('exerciseSet.isDeleted', 'is', null)
       .where('exerciseSet.completedAt', 'is not', null)
       .where('workoutExercise.isDeleted', 'is', null)
@@ -425,11 +403,7 @@ export const sessionSetsForRepeat = (sessionId: WorkoutSessionId) =>
 /** A single session by id (any status, non-deleted). */
 export const sessionById = (id: WorkoutSessionId) =>
   evolu.createQuery((db) =>
-    db
-      .selectFrom('workoutSession')
-      .selectAll()
-      .where('id', '=', id)
-      .where('isDeleted', 'is', null),
+    db.selectFrom('workoutSession').selectAll().where('id', '=', id).where('isDeleted', 'is', null),
   )
 
 /**
