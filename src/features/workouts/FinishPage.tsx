@@ -14,6 +14,7 @@ import { formatSetSummary } from '@/shared/utils/units'
 import { useUnits } from '@/shared/units/UnitsContext'
 import { muscleSplit } from './weeklyStats'
 import { comparison, performanceHistory } from './progress'
+import { AnimatedNumber } from './AnimatedNumber'
 import { RecapHero } from './RecapHero'
 
 /** Recap the actual workout that was finished, even after backdating a session. */
@@ -49,7 +50,12 @@ function WorkoutRecap({ session }: { session: WorkoutSessionRow }) {
           </span>
           Workout complete
         </h1>
-        <RecapHero session={session} sets={sets} recordCount={recordCount} />
+        <RecapHero
+          session={session}
+          sets={sets}
+          recordCount={recordCount}
+          RecordNumber={AnimatedNumber}
+        />
         <button
           type="button"
           className="mt-3 flex min-h-touch items-center gap-2 text-control font-semibold text-accent"

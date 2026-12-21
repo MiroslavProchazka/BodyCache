@@ -1,3 +1,4 @@
+import type { ComponentType } from 'react'
 import { Clock, Layers } from 'lucide-react'
 import type { WorkoutSessionRow } from '@/evolu/rows'
 import { HeroStat } from '@/shared/components/HeroStat'
@@ -13,14 +14,18 @@ import {
   type ProgressSet,
 } from './progress'
 
+const recordLabel = (n: number) => n + (n === 1 ? ' PR' : ' PRs')
+
 export function RecapHero({
   session,
   sets,
   recordCount,
+  RecordNumber,
 }: {
   session: WorkoutSessionRow
   sets: readonly ProgressSet[]
   recordCount: number
+  RecordNumber?: ComponentType<{ value: number; format: typeof recordLabel }>
 }) {
   const { unit } = useUnits()
   const totals = activity(sets)
@@ -46,7 +51,16 @@ export function RecapHero({
             ))}
           {recordCount > 0 && (
             <PrChip>
-              {recordCount} {recordCount === 1 ? 'PR' : 'PRs'}
+              <span className="sr-only">
+                {recordCount} {recordCount === 1 ? 'personal record' : 'personal records'}
+              </span>
+              <span aria-hidden="true">
+                {RecordNumber ? (
+                  <RecordNumber value={recordCount} format={recordLabel} />
+                ) : (
+                  recordLabel(recordCount)
+                )}
+              </span>
             </PrChip>
           )}
         </>
