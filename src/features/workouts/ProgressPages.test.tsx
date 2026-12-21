@@ -103,6 +103,9 @@ describe('Progress and workout recap', () => {
     )
     expect(screen.getByText('Last time 45 kg × 5 · +5 kg')).toBeTruthy()
     expect(screen.getByText('First performance')).toBeTruthy()
+    expect(screen.getByText('1 personal record').classList.contains('sr-only')).toBe(true)
+    const visual = screen.getByText('1 personal record').nextElementSibling
+    expect(visual?.getAttribute('aria-hidden')).toBe('true')
     expect(screen.getByRole('button', { name: 'Done' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Edit workout' }))
     expect(screen.getByText('Correct sets')).toBeTruthy()
