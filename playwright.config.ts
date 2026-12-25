@@ -35,10 +35,9 @@ export default defineConfig({
     // Build with sync disabled (empty relay URL) so E2E stays hermetic — no
     // dependency on a public relay and no test data leaving the box. Logging
     // and persistence still run through Evolu's local SQLite store.
-    command:
-      'VITE_EVOLU_RELAY_URL= npm run build && npm run preview -- --port 4173 --strictPort',
+    command: 'VITE_EVOLU_RELAY_URL= npm run build && npm run preview -- --port 4173 --strictPort',
     url: 'http://localhost:4173',
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: !process.env.CI && process.env.npm_lifecycle_event !== 'qa:design',
     timeout: 180_000,
   },
 })

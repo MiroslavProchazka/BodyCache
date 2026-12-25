@@ -20,7 +20,8 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "e2e": "playwright test",
-    "e2e:install": "playwright install --with-deps chromium"
+    "e2e:install": "playwright install --with-deps chromium",
+    "qa:design": "playwright test design.spec.ts navigation.spec.ts --workers=2"
   },
   "dependencies": {
     "@dicebear/core": "^10.2.0",

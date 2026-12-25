@@ -146,7 +146,7 @@ export function TodayPage() {
               <svg
                 aria-hidden="true"
                 viewBox="0 0 160 148"
-                className="pointer-events-none absolute -right-4 -top-2 w-[46%] text-accent"
+                className="pointer-events-none absolute -right-4 -top-2 w-2/5 max-w-32 text-accent"
               >
                 <g transform="rotate(-32 80 74)">
                   {[42, 55, 68, 81].map((r) => (
@@ -176,10 +176,10 @@ export function TodayPage() {
                   ))}
                 </g>
               </svg>
-              <h2 className="relative max-w-[62%] text-[26px] font-bold leading-tight tracking-tight">
+              <h2 className="relative w-3/5 text-2xl font-bold leading-tight tracking-tight">
                 Your first workout
               </h2>
-              <p className="relative mb-5 mt-4 max-w-[70%] text-sm leading-5 text-soft">
+              <p className="relative mb-5 mt-4 w-3/5 text-balance text-sm leading-5 text-soft">
                 Log a set. Next time, see your numbers right beside it.
               </p>
               <div
