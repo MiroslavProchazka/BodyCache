@@ -201,3 +201,7 @@ cobalt `#494fdf`.
 4. Workout logging ✅ &nbsp; 5. History & stats ✅ &nbsp; 6. Settings & polish ✅
 &nbsp; 7. Sync (Phase B) ✅ &nbsp; 8. Profile + v2 features (Phase C) ✅ &nbsp;
 9. Plans / routines (Phase D) ✅.
+
+## Web UI workflow
+
+Follow [AGENTS.md](AGENTS.md) and [DESIGN.md](DESIGN.md) before web UI changes and run the visual review there before delivery.
